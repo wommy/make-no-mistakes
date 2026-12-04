@@ -158,13 +158,27 @@ function nextCommands(state: State): any[] {
 
 const seed = [
   { _tag: "DefineRing", id: "R0", title: "Domain Kernel" },
-  { _tag: "DefineRing", id: "R3", title: "Command Protocol" },
-  { _tag: "DefineRing", id: "R5", title: "Self-hosting" },
-  { _tag: "AddGoal", id: "R0-01", ring: "R0", title: "Core Schemas + protocol", size: "S", hard: false, files: ["src/domain.ts"] },
-  { _tag: "AddGoal", id: "R3-01", ring: "R3", title: "Typed commands (illegal jumps impossible)", size: "L", hard: true, files: ["src/Item.protocol.ts"] },
-  { _tag: "AddGoal", id: "R5-01", ring: "R5", title: "Self-hosting driver", size: "L", hard: true, files: ["src/self-host.ts"] },
+  { _tag: "DefineRing", id: "R1", title: "Views and Projections" },
+  { _tag: "DefineRing", id: "R2", title: "Machines" },
+  { _tag: "DefineRing", id: "R3", title: "Protocol" },
+  { _tag: "DefineRing", id: "R4", title: "Modules" },
+  { _tag: "DefineRing", id: "R5", title: "Self-host" },
+  { _tag: "DefineRing", id: "R6", title: "Saga" },
+  { _tag: "AddGoal", id: "R0-01", ring: "R0", title: "Protocol and schemas", size: "S", hard: false, files: ["src/Item.protocol.ts"] },
+  { _tag: "AddGoal", id: "R1-01", ring: "R1", title: "Views fold events", size: "M", hard: false, files: ["src/views/"] },
+  { _tag: "AddGoal", id: "R1-02", ring: "R1", title: "JSON projection", size: "M", hard: false, files: ["src/projections/PlanJson.projection.ts"] },
+  { _tag: "AddGoal", id: "R2-01", ring: "R2", title: "Shared legal edges", size: "M", hard: true, files: ["src/machines/legal.ts"] },
+  { _tag: "AddGoal", id: "R3-01", ring: "R3", title: "decide returns one event", size: "L", hard: true, files: ["src/decide.ts"] },
+  { _tag: "AddGoal", id: "R4-01", ring: "R4", title: "Module sub-DAGs", size: "L", hard: true, files: ["src/domain.ts"] },
+  { _tag: "AddGoal", id: "R5-01", ring: "R5", title: "Self-host loop", size: "L", hard: true, files: ["src/self-host.ts"] },
+  { _tag: "AddGoal", id: "R6-01", ring: "R6", title: "Verification saga", size: "L", hard: true, files: ["src/sagas/Verification.saga.ts"] },
+  { _tag: "DeclareGoalDependency", from: "R1-01", to: "R0-01" },
+  { _tag: "DeclareGoalDependency", from: "R1-02", to: "R1-01" },
+  { _tag: "DeclareGoalDependency", from: "R2-01", to: "R0-01" },
   { _tag: "DeclareGoalDependency", from: "R3-01", to: "R0-01" },
+  { _tag: "DeclareGoalDependency", from: "R4-01", to: "R3-01" },
   { _tag: "DeclareGoalDependency", from: "R5-01", to: "R3-01" },
+  { _tag: "DeclareGoalDependency", from: "R6-01", to: "R2-01" },
 ]
 
 let state = empty
