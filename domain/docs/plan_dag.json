@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "title": "Protocol where illegal jumps are impossible",
+  "currentWave": "Merged",
+  "rings": [
+    {
+      "id": "R0",
+      "title": "Domain Kernel"
+    },
+    {
+      "id": "R3",
+      "title": "Command Protocol"
+    },
+    {
+      "id": "R5",
+      "title": "Self-hosting"
+    }
+  ],
+  "goals": [
+    {
+      "id": "R0-01",
+      "ring": "R0",
+      "level": 0,
+      "title": "Core Schemas + protocol",
+      "size": "S",
+      "hard": false,
+      "needs": [],
+      "files": [
+        "src/domain.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R3-01",
+      "ring": "R3",
+      "level": 1,
+      "title": "Typed commands (illegal jumps impossible)",
+      "size": "L",
+      "hard": true,
+      "needs": [
+        "R0-01"
+      ],
+      "files": [
+        "src/Item.protocol.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R5-01",
+      "ring": "R5",
+      "level": 2,
+      "title": "Self-hosting driver",
+      "size": "L",
+      "hard": true,
+      "needs": [
+        "R3-01"
+      ],
+      "files": [
+        "src/self-host.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    }
+  ],
+  "modules": [],
+  "ready": [],
+  "seals": [
+    {
+      "item": "R0-01",
+      "notes": "R0-01 sealed by domain"
+    },
+    {
+      "item": "R3-01",
+      "notes": "R3-01 sealed by domain"
+    },
+    {
+      "item": "R5-01",
+      "notes": "R5-01 sealed by domain"
+    }
+  ],
+  "rejected": [
+    {
+      "cmd": "Seal",
+      "error": "IllegalTransition:Planned"
+    },
+    {
+      "cmd": "Seal",
+      "error": "IllegalTransition:Verifying"
+    }
+  ],
+  "invariants": [
+    {
+      "name": "acyclic",
+      "holds": true
+    },
+    {
+      "name": "statusConsistent",
+      "holds": true
+    },
+    {
+      "name": "ownershipDisjoint",
+      "holds": true
+    }
+  ],
+  "wave": {
+    "_tag": "Merged",
+    "items": [
+      "R0-01",
+      "R3-01",
+      "R5-01"
+    ],
+    "sealedAt": "2026-12-01T06:13:59.876Z"
+  },
+  "sagaSteps": [
+    {
+      "_tag": "Done"
+    }
+  ],
+  "applied": [
+    "AuditPass:R0-01",
+    "Seal:R0-01",
+    "BecomeReady:R3-01",
+    "Claim:R3-01",
+    "SubmitForAudit:R3-01",
+    "AuditPass:R3-01",
+    "Seal:R3-01",
+    "BecomeReady:R5-01",
+    "Claim:R5-01",
+    "SubmitForAudit:R5-01",
+    "AuditPass:R5-01",
+    "Seal:R5-01"
+  ],
+  "runtime": "bun",
+  "protocol": "commands declare their only event; decide returns event or Rejection; evolve only applies"
+}
