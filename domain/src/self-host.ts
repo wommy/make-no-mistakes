@@ -13,6 +13,7 @@ import { startVerification, nextSagaCommand } from "./sagas/Verification.saga.ts
 import { checkAll } from "./invariants.ts"
 import { evolveItem, type ItemCommand, type ItemStatus, type Rejection } from "./Item.protocol.ts"
 import { decideWithInvariants } from "./decide.ts"
+import { isLegalEdge } from "./machines/legal.ts"
 
 function computeLevels(goals: Map<string, { needs: string[] }>): Map<string, number> {
   const levels = new Map<string, number>()
@@ -114,6 +115,9 @@ function handle(state: State, cmd: any): { state: State; error: string | null } 
       if (result._tag === "IllegalTransition" || result._tag === "MissingItem" || result._tag === "FlakyOrIncompleteVerification" || result._tag === "InvariantViolated") {
         const reason = (result as any).reason ?? (result as any).from ?? (result as any).name ?? ""
         return { state, error: `${result._tag}:${reason}` }
+      }
+      if (!isLegalEdge(g.status._tag, cmd._tag)) {
+        return { state, error: `MachineRejected:${g.status._tag}->${cmd._tag}` }
       }
       return { state: evolve(state, { ...result, item: cmd.item }), error: null }
     }
