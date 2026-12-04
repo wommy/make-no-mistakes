@@ -1,6 +1,7 @@
 /**
- * Command handler — agents send Commands; the domain decides and evolves.
- * This is the surface that replaces direct Markdown mutation.
+ * Command handler — agents send structural Commands; status changes
+ * go through the Item protocol (decideItem / evolveItem).
+ * There is no TransitionStatus or SealItem path.
  */
 
 import { Effect } from "effect"
@@ -23,23 +24,5 @@ export const handle = (state: D.PlanState, cmd: D.Command) =>
         const ev = yield* D.decideGoalDependency(state, cmd.from, cmd.to)
         return D.evolve(state, ev)
       }
-      case "TransitionStatus":
-        return D.evolve(state, {
-          _tag: "StatusTransitioned",
-          item: cmd.item,
-          to: cmd.to,
-          actor: cmd.actor,
-          reason: cmd.reason,
-        })
-      case "SealItem":
-        return D.evolve(state, {
-          _tag: "ItemSealed",
-          item: cmd.item,
-          testsPassed: cmd.testsPassed,
-          testsTotal: cmd.testsTotal,
-          coverage: cmd.coverage,
-          scalingFactor: cmd.scalingFactor,
-          notes: cmd.notes,
-        })
     }
   })

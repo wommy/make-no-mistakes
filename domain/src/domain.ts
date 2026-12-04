@@ -245,13 +245,10 @@ export const AddGoal = Schema.TaggedStruct("AddGoal", {
 export const DeclareGoalDependency = Schema.TaggedStruct("DeclareGoalDependency", {
   from: GoalId, to: GoalId,
 })
-export const TransitionStatus = Schema.TaggedStruct("TransitionStatus", {
-  item: Schema.Union(GoalId, ModuleId), to: Status, actor: ActorId, reason: Schema.optional(Schema.String),
-})
-export const SealItem = Schema.TaggedStruct("SealItem", {
-  item: GoalId, testsPassed: Schema.Number, testsTotal: Schema.Number,
-  coverage: Schema.Number, scalingFactor: Schema.Number, notes: Schema.String,
-})
+// Status changes are no longer free commands.
+// They go through Item.protocol decideItem / evolveItem.
+// TransitionStatus and SealItem have been removed so illegal jumps
+// and flaky seals cannot be constructed here either.
 
-export const Command = Schema.Union(AddGoal, DeclareGoalDependency, TransitionStatus, SealItem)
+export const Command = Schema.Union(AddGoal, DeclareGoalDependency)
 export type Command = Schema.Schema.Type<typeof Command>
