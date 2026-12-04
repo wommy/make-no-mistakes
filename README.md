@@ -10,7 +10,7 @@ This example was rendered by the MNM DAG viewer from the live status markdown fi
 
 ## Architectural Discipline
 
-`make-no-mistakes` organizes large engineering efforts upfront across **three planning levels** before implementation starts — strictly nested architectural layers/rings (`## Rings`), an audited goal-level milestone DAG (`## Items by level`), and fine-grained task/module sub-DAGs for **every** goal (`## Module sub-DAGs`, refined as code unfolds) — giving you real-time oversight as agents build, verify, and land each wave.
+`make-no-mistakes` organizes large engineering efforts upfront across **three planning levels** before implementation starts — strictly nested architectural phases (`## Phases`), an audited goal-level milestone DAG (`## Items by level`), and fine-grained task/module sub-DAGs for **every** goal (`## Module sub-DAGs`, refined as code unfolds) — giving you real-time oversight as agents build, verify, and land each wave.
 
 This tool and methodology were created as the live engineering progress tracker for the development of the [Zed programming language](https://github.com/zedlanguage/zed), and are packaged here (`https://github.com/zedlanguage/make-no-mistakes`) as a standalone, project-agnostic viewer and reusable LLM skill.
 
@@ -21,22 +21,22 @@ This tool and methodology were created as the live engineering progress tracker 
 ## Core Capabilities
 
 - **Deep Three-Level Upfront Task Structuring (Planned Before Implementation):**
-  - **1. Outer Level — Nested Architectural Layers / Rings (`## Rings` / `## Layers` / `## Phases`):** Partition a large project into strictly nested architectural layers (`R0`–`R9`, `P0`–`P4`, or any custom layer scheme) from innermost core to outermost phase, where every inner layer forms a complete, verified working system that outer layers extend without breaking.
-  - **2. Goal Level — Audited Milestone DAG (`## Items by level`):** Plan every goal-level milestone across every ring as a strictly acyclic, transitively reduced dependency graph with exact longest-path levels and disjoint file-ownership boundaries so parallel workers never collide.
+  - **1. Outer Level — Nested Architectural Phases (`## Phases`, also accepting `## Layers` or legacy `## Rings`):** Partition a large project into strictly nested phases (`P0`–`P9`, `R0`–`R9`, or any custom phase scheme) from the most foundational and axiomatic core outward, where every inner phase forms a complete, verified working system that outer phases extend without breaking.
+  - **2. Goal Level — Audited Milestone DAG (`## Items by level`):** Plan every goal-level milestone across every phase as a strictly acyclic, transitively reduced dependency graph with exact longest-path levels and disjoint file-ownership boundaries so parallel workers never collide.
   - **3. Task Level — Fine-Grained Sub-DAGs for Every Goal (`## Module sub-DAGs`):** Build out a fine-grained internal task/module sub-DAG for **every** goal-level item (zero unrefined goals) before writing implementation code — surfacing blind spots and hidden dependency cycles early while remaining easy to refine and adapt as implementation unfolds (switchable on the fly via `Sub-DAGs: On / Compact`).
 - **Real-Time Oversight as Implementation Unfolds:**
   - **Live Status Box (`## Status`) & Reverse-Chronological Completion Log (`## Completion log`):** Renders an optional `## Status` Markdown section directly above **Live queue**, and displays timestamped completion status updates (tests written/passing, coverage, `1x -> 8x` scaling factors, and issues solved) inside vertically expanding **Completed** cards sorted newest-first, plus a content-hugging detail inspector when any item is selected.
   - **Live Execution State Tracking:** Watch in real time what agents are actively building (`Active [worker]`), what is currently under independent review (`Verifying [auditor]`), what has passed verification and is queued to land (`Verified`, with no stale owner pill), what is automatically unblocked next (`Ready`), what is committed (`Done`), and what is `Waiting`, `Deferred`, or `Blocked`.
-  - **Live Reload & Dependency Cones:** Watches `plan_dag.md` via `fs.watch` plus a 2-second mtime fallback and SSE push. Hover or click any macro milestone or internal module to trace its full upstream prerequisites and downstream dependents, inspect owned files and statuses, filter by ring or state, or search across IDs, modules, owners, and paths.
+  - **Live Reload & Dependency Cones:** Watches `plan_dag.md` via `fs.watch` plus a 2-second mtime fallback and SSE push. Hover or click any macro milestone or internal module to trace its full upstream prerequisites and downstream dependents, inspect owned files and statuses, filter by phase or state, or search across IDs, modules, owners, and paths.
 - **Built-in Structural Validation & Mandatory Dependency Auditing:**
-  - Automatically checks acyclicity, exact longest-path `Level` monotonicity, no ring-skipping edges (`ring_index(B) <= ring_index(A) + 1` when `## Rings` is declared), strict iterative transitive reduction (zero redundant direct edges), valid parent/sub-node references, and `Done:` / `Verified:` status consistency on every load and live edit.
-  - Pairs automated structural validation with [`SKILL.md`](SKILL.md)'s mandatory line-by-line semantic dependency audit and two-rule iterative DAG simplification (funneling cross-ring dependencies into an upper-bound task in the next ring, then removing implied direct edges until stabilized) so graphs stay clean and no downstream consumer ever bypasses an essential upstream prerequisite.
+  - Automatically checks acyclicity, exact longest-path `Level` monotonicity, no phase-skipping edges (`phase_index(B) <= phase_index(A) + 1` when `## Phases` is declared), strict iterative transitive reduction (zero redundant direct edges), valid parent/sub-node references, and `Done:` / `Verified:` status consistency on every load and live edit.
+  - Pairs automated structural validation with [`SKILL.md`](SKILL.md)'s mandatory line-by-line semantic dependency audit and two-rule iterative DAG simplification (funneling cross-phase dependencies into an upper-bound task in the next phase, then removing implied direct edges until stabilized) so graphs stay clean and no downstream consumer ever bypasses an essential upstream prerequisite.
 - **V-Model Engineering, Near-Perfect Coverage, `O(n log n)` Scaling & Merge-and-Seal Rule:**
   - Guides projects with [V-model](https://en.wikipedia.org/wiki/V-model_(software_development)) rigor tailored to what is being architected — pairing each decomposition level with matching verification, requiring correctness and completeness tests targeting near-perfect to perfect coverage, and enforcing separate-tree `1x -> 8x` scaling benchmarks (`<= 9x`, or `<= 10.5x` only in extraneous cases) so each layer runs in `O(1)`, `O(n)`, or `O(n log n)` and composing layers preserves roughly `O(n log n)` end-to-end scaling.
   - Enforces a strict **Merge-and-Seal Rule**: code must pass both its full test suite and its separate-tree scaling benchmarks before it can be merged, and downstream DAG items may only depend on code that is already verified, merged, and sealed.
 - **Optional Off-DAG Multi-LLM Cross-Review Behind the Frontier:**
-  - Prompts the user upfront to decide whether to run the [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md) skill (`https://github.com/lukehutch/skills/blob/main/cross-review.md`) **off-DAG**, pipelined behind the sealed development frontier (`N - 1` rings behind active implementation).
-  - Batches reviews at cohesive architectural boundaries — a whole sealed ring, a group of related goals, or a complete code unit such as a crate or package (never one source file at a time) — combining the synergies across different LLM families to catch subtle bugs and cross-module defects the authoring LLM missed, while verifying every finding and back-patching confirmed fixes without ever blocking the forward DAG.
+  - Prompts the user upfront to decide whether to run the [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md) skill (`https://github.com/lukehutch/skills/blob/main/cross-review.md`) **off-DAG**, pipelined behind the sealed development frontier (`N - 1` phases behind active implementation).
+  - Batches reviews at cohesive architectural boundaries — a whole sealed phase, a group of related goals, or a complete code unit such as a crate or package (never one source file at a time) — combining the synergies across different LLM families to catch subtle bugs and cross-module defects the authoring LLM missed, while verifying every finding and back-patching confirmed fixes without ever blocking the forward DAG.
 - **Zero Build Step:** Runs directly on Node.js >= 22.6 using native TypeScript type stripping (`d3-dag` is the sole runtime dependency) and stores layout caches outside the target repository.
 
 ---
@@ -123,39 +123,39 @@ See [`examples/sample_plan_dag.md`](examples/sample_plan_dag.md) (rendered in [`
 ```markdown
 # My Project Plan DAG
 
-Current wave: Wave 2 (R1 Core Engine)
+Current wave: Wave 2 (P1 Core Engine)
 
 ## Status
 
 ### Wave 2 Focus
 
-- `R1-01` **verified** and queued to land; `R1-02` actively in progress.
+- `P1-01` **verified** and queued to land; `P1-02` actively in progress.
 
-## Rings
+## Phases
 
-| Ring | Title |
+| Phase | Title |
 |---|---|
-| R0 | Foundation & Primitives |
-| R1 | Core Engine |
+| P0 | Foundation & Primitives |
+| P1 | Core Engine |
 
 ## Items by level
 
 | Level | Id | Title | Size | Hard | Needs | Files |
 |---|---|---|---|---|---|---|
-| 0 | R0-01 | Done: Workspace setup | S | no | none | `config/build` |
-| 1 | R1-01 | Verified: Core storage | L | yes | R0-01 | `modules/storage/` |
-| 1 | R1-02 | Active [worker-a]: Query API | M | no | R0-01 | `modules/query/` |
+| 0 | P0-01 | Done: Workspace setup | S | no | none | `config/build` |
+| 1 | P1-01 | Verified: Core storage | L | yes | P0-01 | `modules/storage/` |
+| 1 | P1-02 | Active [worker-a]: Query API | M | no | P0-01 | `modules/query/` |
 
 ## Module sub-DAGs
 
 | Parent | Id | Title | Needs | Files |
 |---|---|---|---|---|
-| R1-01 | memtable | Done: Ordered memtable | none | `modules/storage/memtable` |
-| R1-01 | reader | Verified: Block reader | memtable | `modules/storage/reader` |
+| P1-01 | memtable | Done: Ordered memtable | none | `modules/storage/memtable` |
+| P1-01 | reader | Verified: Block reader | memtable | `modules/storage/reader` |
 
 ## Completion log
 
-### R0-01 — 2026-11-28T18:00Z
+### P0-01 — 2026-11-28T18:00Z
 
 Workspace layout and CI checks sealed (`14/14` tests passing, `98.1%` lines, `1x -> 8x` scaling `7.6x`). Fixed non-deterministic path ordering in clean checkouts.
 ```

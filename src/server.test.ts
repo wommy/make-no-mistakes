@@ -89,7 +89,7 @@ describe("HTTP + SSE server integration", () => {
       // CSS & stripped browser client JS.
       const cssRes = await fetch(`${base}/style.css`);
       assert.equal(cssRes.status, 200);
-      assert.ok((await cssRes.text()).includes(".ring-band"));
+      assert.ok((await cssRes.text()).includes(".phase-band"));
 
       const jsRes = await fetch(`${base}/client.js`);
       assert.equal(jsRes.status, 200);
@@ -105,17 +105,17 @@ describe("HTTP + SSE server integration", () => {
         statusHtml: string | null;
         problems: string[];
         summary: {
-          ringOrder: string[];
+          phaseOrder: string[];
           total: number;
           subdagParents: number;
           subnodeTotal: number;
-          ringsProgress: { total: number; done: number; verified: number; active: number; waiting: number };
+          phasesProgress: { total: number; done: number; verified: number; active: number; waiting: number };
           goals: { total: number; done: number; verified: number; verifying: number; active: number };
           tasks: { total: number; done: number; verified: number; verifying: number; active: number };
         };
         nodes: {
           id: string;
-          ring: string;
+          phase: string;
           needs: string[];
           completedAt: string | null;
           completionOrder: number | null;
@@ -135,11 +135,11 @@ describe("HTTP + SSE server integration", () => {
       assert.equal(state.summary.subnodeTotal, 16);
       assert.deepEqual(
         {
-          total: state.summary.ringsProgress.total,
-          done: state.summary.ringsProgress.done,
-          verified: state.summary.ringsProgress.verified,
-          active: state.summary.ringsProgress.active,
-          waiting: state.summary.ringsProgress.waiting,
+          total: state.summary.phasesProgress.total,
+          done: state.summary.phasesProgress.done,
+          verified: state.summary.phasesProgress.verified,
+          active: state.summary.phasesProgress.active,
+          waiting: state.summary.phasesProgress.waiting,
         },
         { total: 3, done: 1, verified: 0, active: 1, waiting: 1 },
       );
@@ -165,18 +165,18 @@ describe("HTTP + SSE server integration", () => {
       );
       assert.equal(state.machine.head, null);
 
-      const r003 = state.nodes.find((n) => n.id === "R0-03");
-      assert.ok(r003);
-      assert.equal(r003.completedAt, "2026-11-29T19:10:00Z");
-      assert.equal(r003.completionOrder, 2);
-      assert.ok(r003.completionMarkdown?.includes("92/92"));
-      assert.ok(r003.completionHtml?.includes("<code>92/92</code>"));
+      const p003 = state.nodes.find((n) => n.id === "P0-03");
+      assert.ok(p003);
+      assert.equal(p003.completedAt, "2026-11-29T19:10:00Z");
+      assert.equal(p003.completionOrder, 2);
+      assert.ok(p003.completionMarkdown?.includes("92/92"));
+      assert.ok(p003.completionHtml?.includes("<code>92/92</code>"));
 
       // POST /api/layout for compound and compact modes.
       const buildGraph = (compound: boolean): Graph => ({
-        groupOrder: state.summary.ringOrder,
+        groupOrder: state.summary.phaseOrder,
         nodes: state.nodes.map((n): Box => {
-          const b: Box = { id: n.id, w: 320, h: 112, group: n.ring };
+          const b: Box = { id: n.id, w: 320, h: 112, group: n.phase };
           if (compound && n.subnodes.length > 0) {
             b.w = 340;
             b.headerH = 92;
@@ -227,7 +227,7 @@ describe("HTTP + SSE server integration", () => {
       const notFoundRes = await fetch(`${base}/does-not-exist`);
       assert.equal(notFoundRes.status, 404);
 
-      // Live SSE change event when plan_dag.md is modified dynamically (adding a ring, goal, and tasks).
+      // Live SSE change event when plan_dag.md is modified dynamically (adding a phase, goal, and tasks).
       const sseController = new AbortController();
       const sseRes = await fetch(`${base}/api/events`, { signal: sseController.signal });
       assert.equal(sseRes.status, 200);
@@ -257,39 +257,39 @@ describe("HTTP + SSE server integration", () => {
       buf += decoder.decode(firstChunk.value, { stream: true });
       assert.ok(buf.includes("retry:"));
 
-      // Add a new ring (R3), a new goal (R3-01), and 2 new tasks inside R3-01.
+      // Add a new phase (P3), a new goal (P3-01), and 2 new tasks inside P3-01.
       const expandedMd = sampleMd
         .replace(
-          "| R2 | Replication & Tooling |",
-          "| R2 | Replication & Tooling |\n| R3 | Cloud Extensions |",
+          "| P2 | Replication & Tooling |",
+          "| P2 | Replication & Tooling |\n| P3 | Cloud Extensions |",
         )
         .replace(
-          "| 4 | R2-02 | Prometheus metrics exporter and live inspection CLI | S | no | R1-04 | `crates/atlas-ops/` |",
-          "| 4 | R2-02 | Prometheus metrics exporter and live inspection CLI | S | no | R1-04 | `crates/atlas-ops/` |\n| 5 | R3-01 | Remote snapshot shipping | M | no | R2-01, R2-02 | `crates/atlas-cloud/` |",
+          "| 4 | P2-02 | Prometheus metrics exporter and live inspection CLI | S | no | P1-04 | `crates/atlas-ops/` |",
+          "| 4 | P2-02 | Prometheus metrics exporter and live inspection CLI | S | no | P1-04 | `crates/atlas-ops/` |\n| 5 | P3-01 | Remote snapshot shipping | M | no | P2-01, P2-02 | `crates/atlas-cloud/` |",
         )
         .replace(
-          "| R1-03 | api | Public get, scan, and batch-write engine facade | merge-iter | `crates/atlas-query/src/lib.rs` |",
-          "| R1-03 | api | Public get, scan, and batch-write engine facade | merge-iter | `crates/atlas-query/src/lib.rs` |\n| R3-01 | upload | Chunked snapshot uploader | none | `crates/atlas-cloud/src/upload.rs` |\n| R3-01 | verify | Remote manifest verification | upload | `crates/atlas-cloud/src/verify.rs` |",
+          "| P1-03 | api | Public get, scan, and batch-write engine facade | merge-iter | `crates/atlas-query/src/lib.rs` |",
+          "| P1-03 | api | Public get, scan, and batch-write engine facade | merge-iter | `crates/atlas-query/src/lib.rs` |\n| P3-01 | upload | Chunked snapshot uploader | none | `crates/atlas-cloud/src/upload.rs` |\n| P3-01 | verify | Remote manifest verification | upload | `crates/atlas-cloud/src/verify.rs` |",
         );
       writeFileSync(planCopy, expandedMd, "utf8");
       await readUntilChange(1);
 
       const expandedState = (await (await fetch(`${base}/api/state`)).json()) as typeof state;
       assert.deepEqual(expandedState.problems, []);
-      assert.equal(expandedState.summary.ringsProgress.total, 4);
+      assert.equal(expandedState.summary.phasesProgress.total, 4);
       assert.equal(expandedState.summary.goals.total, 10);
       assert.equal(expandedState.summary.tasks.total, 18);
 
-      // Remove the added ring/goal/tasks and mark R1-01 Done: counts and nodes shrink cleanly with zero stale entries.
+      // Remove the added phase/goal/tasks and mark P1-01 Done: counts and nodes shrink cleanly with zero stale entries.
       const shrunkMd = sampleMd
-        .replace("| 2 | R1-01 | Verified:", "| 2 | R1-01 | Done:")
-        .replace("| R1-01 | reader | Verified:", "| R1-01 | reader | Done:");
+        .replace("| 2 | P1-01 | Verified:", "| 2 | P1-01 | Done:")
+        .replace("| P1-01 | reader | Verified:", "| P1-01 | reader | Done:");
       writeFileSync(planCopy, shrunkMd, "utf8");
       await readUntilChange(2);
 
       const shrunkState = (await (await fetch(`${base}/api/state`)).json()) as typeof state;
       assert.deepEqual(shrunkState.problems, []);
-      assert.equal(shrunkState.summary.ringsProgress.total, 3);
+      assert.equal(shrunkState.summary.phasesProgress.total, 3);
       assert.equal(shrunkState.summary.goals.total, 9);
       assert.equal(shrunkState.summary.goals.done, 4);
       assert.equal(shrunkState.summary.tasks.total, 16);
@@ -298,7 +298,7 @@ describe("HTTP + SSE server integration", () => {
 
       // Removing ## Status and ## Completion log cleanly returns null fields in /api/state.
       const withoutExtras = sampleMd
-        .replace(/## Status[\s\S]*?(?=## Rings)/, "")
+        .replace(/## Status[\s\S]*?(?=## Phases)/, "")
         .replace(/## Completion log[\s\S]*$/, "");
       writeFileSync(planCopy, withoutExtras, "utf8");
       const minimalState = (await (await fetch(`${base}/api/state`)).json()) as {

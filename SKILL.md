@@ -2,8 +2,8 @@
 name: make-no-mistakes
 description: >-
   Plan, schedule, audit, verify, and visualize complex multi-module software
-  projects across three upfront planning levels (nested architectural layers /
-  rings, goal-level milestones, and fine-grained task sub-DAGs for every goal)
+  projects across three upfront planning levels (nested architectural phases,
+  goal-level milestones, and fine-grained task sub-DAGs for every goal)
   in docs/plan_dag.md before starting implementation, with V-model verification,
   near-perfect coverage, separate-tree O(n log n) scaling benchmarks,
   wave-batched multi-agent execution, optional off-DAG multi-LLM cross-review
@@ -15,7 +15,7 @@ description: >-
   visualizer.
 ---
 
-# Nested Architectural Layers & Three-Level Development DAG Methodology
+# Nested Architectural Phases & Three-Level Development DAG Methodology
 
 Use this skill to organize any multi-component software engineering project so
 that work progresses inside-out in verifiable, parallel waves with zero cyclic
@@ -26,20 +26,26 @@ Live viewer repository: `https://github.com/zedlanguage/make-no-mistakes`
 
 ---
 
-## 1. Architectural Methodology: Strictly Nested Architectural Layers
+## 1. Architectural Methodology: Strictly Nested Architectural Phases
 
-Decompose the project into concentric rings (`R0, R1, R2, ...`, or project
-phases `P0, P1, ...`) where every outer ring strictly nests every inner ring:
+Decompose the project into ordered architectural phases (`P0, P1, P2, ...`, or
+any custom phase prefix) where every outer phase strictly nests every inner
+phase. **Choose the phases to implement the most foundational and axiomatic
+things first, then the layer of things that depend on those most axiomatic
+things, and so on — building from the inside out, as if in concentric onion
+rings:**
 
-1. **Every inner ring is a complete, working system on its own.**
-   - `R0` builds, tests, and verifies cleanly before `R1` starts.
-   - `R1` delivers the smallest complete end-to-end vertical slice (input ->
-     validation -> core execution -> verified output) before `R2` adds
-     extensions and richer capabilities.
-2. **Outer rings extend inner rings — they never break or rewrite them.**
-   - All dependency edges flow strictly forward (`R_a -> R_b` with `a <= b`).
-   - Inner rings hold small, stable, high-fan-in primitives; higher-level
-     features, plugins, and operational tooling live in outer rings.
+1. **Every inner phase is a complete, working system on its own.**
+   - `P0` establishes the most foundational, axiomatic primitives and builds,
+     tests, and verifies cleanly before `P1` starts.
+   - `P1` delivers the smallest complete end-to-end vertical slice built
+     directly on `P0` (input -> validation -> core execution -> verified output)
+     before `P2` adds extensions and richer capabilities.
+2. **Outer phases extend inner phases — they never break or rewrite them.**
+   - All dependency edges flow strictly forward (`P_a -> P_b` with `a <= b`).
+   - Inner phases hold small, stable, high-fan-in axiomatic primitives;
+     higher-level features, plugins, and operational tooling live in outer
+     phases.
 3. **Never carry broken stubs forward.**
    - Every item marked `Done:` must pass full build, lint, unit/integration
      tests, coverage, and performance checks before downstream items depend on
@@ -50,11 +56,12 @@ phases `P0, P1, ...`) where every outer ring strictly nests every inner ring:
 **Non-negotiable rule:** Plan and audit the **full DAG across all three levels
 before starting any implementation work**:
 
-1. **Outer level — Nested Architectural Layers / Rings -> Implementation Phases (`## Rings`):**
-   Define every concentric ring or implementation phase from the innermost core
-   to the outermost layer so strict additive nesting is settled upfront.
+1. **Outer level — Nested Architectural Phases (`## Phases`):**
+   Define every phase from the most foundational, axiomatic core outward to the
+   outermost layer (like concentric onion rings) so strict inside-out additive
+   nesting is settled upfront.
 2. **Goal level — Milestone DAG (`## Items by level`):**
-   Plan every goal-level milestone across every ring with exact longest-path
+   Plan every goal-level milestone across every phase with exact longest-path
    levels, strict transitive reduction of `Needs`, and disjoint `Files`
    ownership boundaries.
 3. **Task level — Fine-Grained Sub-DAGs (`## Module sub-DAGs`):**
@@ -75,27 +82,27 @@ Keep the entire project roadmap and live status in one authoritative Markdown
 file (typically `docs/plan_dag.md`) with three core tables (one per planning
 level) plus optional `## Status` and `## Completion log` sections:
 
-### 2.1 Ring / Layer / Phase Band Titles (`## Rings`)
+### 2.1 Phase Band Titles (`## Phases`)
 
 Declare the ordered visual swimlane bands for the viewer (also accepts
-`## Layers` or `## Phases`):
+`## Layers` or legacy `## Rings`):
 
 ```markdown
 # Project Implementation Plan DAG
 
-Current wave: Wave 2 (R1 Core Service Pipeline)
+Current wave: Wave 2 (P1 Core Service Pipeline)
 
-## Rings
+## Phases
 
-| Ring | Title |
+| Phase | Title |
 |---|---|
-| R0 | Foundation & Primitives |
-| R1 | Core End-to-End Pipeline |
-| R2 | Extensions & Operations |
+| P0 | Foundation & Primitives |
+| P1 | Core End-to-End Pipeline |
+| P2 | Extensions & Operations |
 ```
 
-If `## Rings` is omitted, the viewer automatically groups items by their ID
-prefix (for example `R0`, `P1`, `M2`, or `CORE`).
+If `## Phases` is omitted, the viewer automatically groups items by their ID
+prefix (for example `P0`, `R1`, `M2`, or `CORE`).
 
 ### 2.2 Macro Milestone DAG (`## Items by level`)
 
@@ -104,26 +111,26 @@ prefix (for example `R0`, `P1`, `M2`, or `CORE`).
 
 | Level | Id | Title | Size | Hard | Needs | Files |
 |---|---|---|---|---|---|---|
-| 0 | R0-01 | Done: Repository layout, lint configuration, and CI checks | S | no | none | `config/build`, `.github/` |
-| 1 | R0-02 | Verified: Core data model and serialization codecs | M | no | R0-01 | `modules/model/` |
-| 1 | R0-03 | Verifying [auditor]: Durable journal and recovery replay | M | yes | R0-01 | `modules/journal/` |
-| 1 | R0-04 | Active [worker-a]: Schema and invariant validator | M | no | R0-01 | `modules/validator/` |
-| 2 | R1-01 | Core request execution and output pipeline | L | yes | R0-02, R0-03, R0-04 | `modules/engine/` |
+| 0 | P0-01 | Done: Repository layout, lint configuration, and CI checks | S | no | none | `config/build`, `.github/` |
+| 1 | P0-02 | Verified: Core data model and serialization codecs | M | no | P0-01 | `modules/model/` |
+| 1 | P0-03 | Verifying [auditor]: Durable journal and recovery replay | M | yes | P0-01 | `modules/journal/` |
+| 1 | P0-04 | Active [worker-a]: Schema and invariant validator | M | no | P0-01 | `modules/validator/` |
+| 2 | P1-01 | Core request execution and output pipeline | L | yes | P0-02, P0-03, P0-04 | `modules/engine/` |
 ```
 
 Rules for `## Items by level`:
 - **`Level`** is the exact longest-path depth from a root (`0` when `Needs` is
   `none`; otherwise `1 + max(level of each prerequisite)`).
-- **`Needs`** lists ONLY direct, irredundant, non-ring-skipping prerequisites:
-  - **No ring-skipping edges:** when `## Rings` defines ring ordering, never
-    draw a direct edge `A -> B` that skips one or more intermediate rings
-    (`ring_index(B) > ring_index(A) + 1`). Instead, funnel `A` into a natural
-    upper-bound (closing) task in the very next ring `ring(A) + 1`.
+- **`Needs`** lists ONLY direct, irredundant, non-phase-skipping prerequisites:
+  - **No phase-skipping edges:** when `## Phases` defines phase ordering, never
+    draw a direct edge `A -> B` that skips one or more intermediate phases
+    (`phase_index(B) > phase_index(A) + 1`). Instead, funnel `A` into a natural
+    upper-bound (closing) task in the very next phase `phase(A) + 1`.
   - **Iterative transitive reduction to fixpoint:** whenever an indirect path
     `A -> ... -> B` (length `>= 2`) exists, remove the direct edge `A -> B`.
     Repeat both rules until the edge set stabilizes, then recompute exact
     longest-path `Level`s.
-- **`Id`** carries the ring prefix (`R0-01`, `R1-02a`, `P2-01`) and must be
+- **`Id`** carries the phase prefix (`P0-01`, `P1-02a`, `R2-01`) and must be
   unique across the table.
 - **`Files`** declares the explicit directory/file ownership boundary for that
   item so parallel workers never edit overlapping paths.
@@ -161,9 +168,9 @@ then refine it as the concrete code layout evolves:
 
 | Parent | Id | Title | Needs | Files |
 |---|---|---|---|---|
-| R0-02 | types | Done: Core record structures and identifiers | none | `modules/model/types` |
-| R0-02 | checksum | Done: Record integrity checksums | none | `modules/model/checksum` |
-| R0-02 | codec | Verified: Framed encoding and decoding | types, checksum | `modules/model/codec` |
+| P0-02 | types | Done: Core record structures and identifiers | none | `modules/model/types` |
+| P0-02 | checksum | Done: Record integrity checksums | none | `modules/model/checksum` |
+| P0-02 | codec | Verified: Framed encoding and decoding | types, checksum | `modules/model/codec` |
 ```
 
 Rules for `## Module sub-DAGs`:
@@ -190,11 +197,11 @@ a dedicated **Status** box directly above **Live queue**:
 
 ### Active Focus — Wave 2
 
-- **Core model (`R0-02`):** Verified and queued to land.
-- **Journal (`R0-03`):** Under independent review for crash-recovery edge cases.
-- **Validator (`R0-04`):** Active implementation of schema invariant checks.
+- **Core model (`P0-02`):** Verified and queued to land.
+- **Journal (`P0-03`):** Under independent review for crash-recovery edge cases.
+- **Validator (`P0-04`):** Active implementation of schema invariant checks.
 
-> Next up once Wave 2 seals: `R1-01` core execution pipeline.
+> Next up once Wave 2 seals: `P1-01` core execution pipeline.
 ```
 
 Rules for `## Status`:
@@ -223,14 +230,14 @@ node's detail inspector:
 ```markdown
 ## Completion log
 
-### R0-01 — 2026-11-28T16:15Z
+### P0-01 — 2026-11-28T16:15Z
 
 Workspace skeleton, strict lint rules, and continuous verification checks
 landed cleanly (`18/18` tests passing, `98.2%` line coverage, `1x -> 8x`
 scaling `7.4x` work / `7.8x` memory). Resolved a subtle path-ordering mismatch
 between local and clean-checkout test runs.
 
-### R0-02 — 2026-11-29T09:40Z
+### P0-02 — 2026-11-29T09:40Z
 
 Core data model and framed binary codecs sealed (`64/64` tests passing,
 `97.6%` lines / `100%` functions, `1x -> 8x` scaling `7.9x` work / `8.1x`
@@ -284,22 +291,22 @@ errors:
   every parent's `## Module sub-DAGs` graph.
 - **Exact longest-path `Level`:** every macro row satisfies
   `Level = 0` (when `Needs` is `none`) or `Level = 1 + max(Level(need))`.
-- **No ring-skipping edges (Rule A):** when `## Rings` declares ring order,
-  zero macro edges `A -> B` may skip one or more intermediate rings
-  (`ring_index(B) > ring_index(A) + 1`). Funnel every such prerequisite `A`
-  into a natural upper-bound (closing) task in `ring(A) + 1`.
+- **No phase-skipping edges (Rule A):** when `## Phases` declares phase order,
+  zero macro edges `A -> B` may skip one or more intermediate phases
+  (`phase_index(B) > phase_index(A) + 1`). Funnel every such prerequisite `A`
+  into a natural upper-bound (closing) task in `phase(A) + 1`.
 - **Iterative transitive reduction to fixpoint (Rule B):** zero redundant direct
   edges in either the macro DAG or any module sub-DAG (whenever any indirect
   path `A -> ... -> B` of length `>= 2` exists, remove the direct edge
   `A -> B`). Repeat Rules A and B across rounds until the edge set stabilizes
-  with zero ring-skipping edges and zero redundant direct edges, then recompute
+  with zero phase-skipping edges and zero redundant direct edges, then recompute
   exact longest-path `Level`s.
-- **Valid references and uniqueness:** unique ring IDs, unique macro IDs,
+- **Valid references and uniqueness:** unique phase IDs, unique macro IDs,
   unique `(Parent, Id)` pairs, every sub-DAG `Parent` exists in
   `## Items by level`, and every `Needs` target exists in its scope.
 - **Complete three-level planning coverage:** before starting any
   implementation wave, confirm every goal-level row in `## Items by level`
-  maps to a declared ring in `## Rings` and has a fine-grained task sub-DAG
+  maps to a declared phase in `## Phases` and has a fine-grained task sub-DAG
   in `## Module sub-DAGs` (zero unrefined goals).
 - **Status consistency and clean badges:** `Done:` rows only depend on `Done:`
   rows; `Verified:` rows only depend on `Done:` or `Verified:` rows; `Done:` /
@@ -327,10 +334,10 @@ an essential upstream prerequisite:
   domain-specific rules, plugins, adapters, or policies MUST depend on the core
   engine they plug into; independent verifiers and proof/certificate producers
   MUST declare the exact format and producer ordering they rely on.
-- **Boundary and capstone milestones MUST collect all ring prerequisites:**
-  ring-completion milestones, end-to-end integration suites, and operational
+- **Boundary and capstone milestones MUST collect all phase prerequisites:**
+  phase-completion milestones, end-to-end integration suites, and operational
   deployment/release milestones MUST transitively cover every subsystem
-  required to deliver that ring.
+  required to deliver that phase.
 - **Audit every `## Module sub-DAGs` row with the same rigor:** every internal
   module MUST declare all intra-parent data, contract, invariant, and runtime
   dependencies — for example an execution or output module depending on its
@@ -338,9 +345,9 @@ an essential upstream prerequisite:
   internal subsystems it wires together.
 
 After fixing any missing semantic edge, apply **two-rule iterative DAG
-simplification** until stabilized: (Rule A) funnel every ring-skipping edge
-`A -> B` (`ring_index(B) > ring_index(A) + 1`) into a natural upper-bound
-(closing) task in `ring(A) + 1`, and (Rule B) remove every direct edge
+simplification** until stabilized: (Rule A) funnel every phase-skipping edge
+`A -> B` (`phase_index(B) > phase_index(A) + 1`) into a natural upper-bound
+(closing) task in `phase(A) + 1`, and (Rule B) remove every direct edge
 `A -> B` implied by an indirect path `A -> ... -> B` (length `>= 2`). Repeat
 Rules A and B until no edges change, recompute exact longest-path `Level`s for
 all downstream rows, and re-run the automated structural audit (Section 3.1)
@@ -361,7 +368,7 @@ its corresponding verification level on the right side:
 
 | Left Side (Decomposition & Design) | Right Side (Verification & Validation) |
 |---|---|
-| System requirements & architectural layer boundaries (`## Rings`) | Acceptance & layer-completion end-to-end validation |
+| System requirements & architectural phase boundaries (`## Phases`) | Acceptance & phase-completion end-to-end validation |
 | Macro subsystem interfaces & dependency DAG (`## Items by level`) | Subsystem integration & contract verification |
 | Internal module architecture (`## Module sub-DAGs`) | Module-level correctness, completeness, and invariant tests |
 | Implementation & data-structure/algorithm design | Static analysis, coverage analysis, and separate-tree scaling benchmarks |
@@ -428,17 +435,17 @@ already been sealed.
   LLM overlooked — even after the authoring model's own verification passes.
 - **Strictly off-DAG (`N - 1` behind active development):** Never add
   cross-review or external audit milestones as blocking nodes in
-  `## Items by level`. As soon as a ring or major wave passes verification and
+  `## Items by level`. As soon as a phase or major wave passes verification and
   seals as `Done:`, forward implementation advances immediately into the next
-  ring while multi-LLM cross-review audits the sealed snapshot concurrently
+  phase while multi-LLM cross-review audits the sealed snapshot concurrently
   behind the frontier. Track active cross-review rounds and back-patch waves in
   a separate non-DAG Markdown section (such as `## Pipelined Cross-Review (Off-DAG)`)
   so reviews never stall forward tasks.
 - **Batch at meaningful architectural boundaries (never one file at a time):**
-  Group work into cohesive review batches — an entire sealed ring/layer, a
+  Group work into cohesive review batches — an entire sealed phase, a
   related group of goals, or a complete code unit (such as a crate, package, or
   subsystem) — rather than reviewing one source file at a time. Reviewing whole
-  units or rings together lets reviewers trace cross-file invariants, module
+  units or phases together lets reviewers trace cross-file invariants, module
   interfaces, end-to-end tests, and scaling behavior holistically.
 - **Verify every finding before back-patching:** Never take external reviewer
   advice at face value. Independently verify every claim against the actual

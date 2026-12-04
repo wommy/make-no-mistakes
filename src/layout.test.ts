@@ -34,7 +34,7 @@ function assertCleanGeometry(graph: Graph, layout: Omit<Layout, "key">): void {
     }
   }
 
-  // Zero band overlaps and zero boxes escaping their ring band.
+  // Zero band overlaps and zero boxes escaping their phase band.
   if (layout.bands && layout.bands.length > 0) {
     const bandById = new Map(layout.bands.map((b) => [b.id, b]));
     for (let i = 1; i < layout.bands.length; i++) {
@@ -207,9 +207,9 @@ describe("d3dagLayout and layoutInWorker", () => {
 
   function sampleGraph(compound: boolean): Graph {
     return {
-      groupOrder: sampleState.summary.ringOrder,
+      groupOrder: sampleState.summary.phaseOrder,
       nodes: sampleState.nodes.map((n): Box => {
-        const box: Box = { id: n.id, w: 320, h: 112, group: n.ring };
+        const box: Box = { id: n.id, w: 320, h: 112, group: n.phase };
         if (compound && n.subnodes.length > 0) {
           box.w = 340;
           box.headerH = 92;
@@ -230,7 +230,7 @@ describe("d3dagLayout and layoutInWorker", () => {
     assertCleanGeometry(cg, cl);
     assert.deepEqual(
       cl.bands?.map((b) => b.id),
-      ["R0", "R1", "R2"],
+      ["P0", "P1", "P2"],
     );
     assert.equal(Object.keys(cl.sublayouts ?? {}).length, 5);
 
@@ -239,12 +239,12 @@ describe("d3dagLayout and layoutInWorker", () => {
     assertCleanGeometry(fg, fl);
     assert.deepEqual(
       fl.bands?.map((b) => b.id),
-      ["R0", "R1", "R2"],
+      ["P0", "P1", "P2"],
     );
     assert.equal(fl.sublayouts, undefined);
   });
 
-  it("handles flat graphs with cycles, self-loops, and custom ring order safely", () => {
+  it("handles flat graphs with cycles, self-loops, and custom phase order safely", () => {
     const g: Graph = {
       groupOrder: ["CORE", "SVC"],
       nodes: [

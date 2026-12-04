@@ -1,6 +1,6 @@
 // Compound sub-DAG layout and architectural layer band separation.
 // Guarantees zero sub-node overlaps, zero viewport clipping, edge-lane routing
-// around intermediate layers, and strictly disjoint ring/phase bands.
+// around intermediate layers, and strictly disjoint phase bands.
 
 import type { BandRect, Graph, Layout, Point, SubGraph, SubLayout } from "./layout.ts";
 
@@ -46,8 +46,8 @@ function compareNaturalGroup(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Resolves canonical vertical ordering of group/ring bands. Respects explicit
-// `groupOrder` (e.g. from `## Rings` in plan_dag.md) first, then sorts any
+// Resolves canonical vertical ordering of group/phase bands. Respects explicit
+// `groupOrder` (e.g. from `## Phases` in plan_dag.md) first, then sorts any
 // remaining auto-detected prefixes in natural alphanumeric order.
 export function orderedGroups(nodes: Graph["nodes"], explicitOrder?: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -129,7 +129,7 @@ export function enforceGroupBands(
   return y;
 }
 
-// Inserts vertical header clearance and inter-band gaps between ring groups,
+// Inserts vertical header clearance and inter-band gaps between phase groups,
 // shifting boxes and edge points piecewise-linearly so edges remain attached
 // and zero boxes cross any band boundary.
 export function applyGroupBands(

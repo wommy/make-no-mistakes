@@ -9,13 +9,13 @@ import {
   parseCompletionLog,
   parseCompletionTimestamp,
   parsePlan,
-  parseRings,
+  parsePhases,
   parseStatusSection,
   parseSubPlan,
   parseTitle,
   parseTitleStatus,
   parseWaveHint,
-  ringOf,
+  phaseOf,
   shortLabel,
   sortCompletedNodes,
   splitUnescapedPipes,
@@ -32,35 +32,35 @@ describe("plan parsing helpers", () => {
     assert.deepEqual(splitUnescapedPipes("| a \\| b | c |"), ["", " a \\| b ", " c ", ""]);
   });
 
-  it("parses Rings, Layers, and Phases headings", () => {
-    const rings = parseRings(`## Rings\n| Ring | Title |\n| --- | --- |\n| R0 | Foundation |\n| R10 | Ecosystem |\n`);
-    assert.deepEqual(rings, [
-      { id: "R0", name: "Foundation" },
-      { id: "R10", name: "Ecosystem" },
-    ]);
-
-    const phases = parseRings(`## Phases\n| Phase | Title |\n| --- | --- |\n| P1 | Ingestion \\| Parse |\n| P2 | Query |\n`);
+  it("parses Phases, Layers, and legacy Rings headings", () => {
+    const phases = parsePhases(`## Phases\n| Phase | Title |\n| --- | --- |\n| P1 | Ingestion \\| Parse |\n| P2 | Query |\n`);
     assert.deepEqual(phases, [
       { id: "P1", name: "Ingestion | Parse" },
       { id: "P2", name: "Query" },
     ]);
 
-    const layers = parseRings(`## Layers\n| Layer | Title |\n| --- | --- |\n| CORE | Core Kernel |\n`);
+    const legacyRings = parsePhases(`## Rings\n| Ring | Title |\n| --- | --- |\n| R0 | Foundation |\n| R10 | Ecosystem |\n`);
+    assert.deepEqual(legacyRings, [
+      { id: "R0", name: "Foundation" },
+      { id: "R10", name: "Ecosystem" },
+    ]);
+
+    const layers = parsePhases(`## Layers\n| Layer | Title |\n| --- | --- |\n| CORE | Core Kernel |\n`);
     assert.deepEqual(layers, [{ id: "CORE", name: "Core Kernel" }]);
   });
 
-  it("resolves ring IDs longest-prefix-first and falls back to generic prefixes", () => {
+  it("resolves phase IDs longest-prefix-first and falls back to generic prefixes", () => {
     const declared = [
-      { id: "R1", name: "Core" },
-      { id: "R10", name: "Extra" },
+      { id: "P1", name: "Core" },
+      { id: "P10", name: "Extra" },
       { id: "CORE", name: "Kernel" },
     ];
-    assert.equal(ringOf("R10-01", declared), "R10");
-    assert.equal(ringOf("R1-02a", declared), "R1");
-    assert.equal(ringOf("CORE_03", declared), "CORE");
-    assert.equal(ringOf("P2-04", []), "P2");
-    assert.equal(ringOf("API-01", []), "API");
-    assert.equal(ringOf("1234", []), "");
+    assert.equal(phaseOf("P10-01", declared), "P10");
+    assert.equal(phaseOf("P1-02a", declared), "P1");
+    assert.equal(phaseOf("CORE_03", declared), "CORE");
+    assert.equal(phaseOf("R2-04", []), "R2");
+    assert.equal(phaseOf("API-01", []), "API");
+    assert.equal(phaseOf("1234", []), "");
   });
 
   it("parses every title status prefix and strips owner on Done and Verified", () => {
@@ -127,8 +127,8 @@ describe("plan parsing helpers", () => {
 
 describe("sample_plan_dag.md validation", () => {
   it("extracts optional ## Status stopping at # or ## while ignoring hashes inside code fences", () => {
-    assert.equal(parseStatusSection("# Plan\n\n## Rings\n"), null);
-    assert.equal(parseStatusSection("# Plan\n\n## Status\n\n## Rings\n"), null);
+    assert.equal(parseStatusSection("# Plan\n\n## Phases\n"), null);
+    assert.equal(parseStatusSection("# Plan\n\n## Status\n\n## Phases\n"), null);
 
     const md = `# Plan
 
@@ -146,17 +146,17 @@ echo ok
 
 - Bullet after fence
 
-## Rings
-| Ring | Title |
+## Phases
+| Phase | Title |
 |---|---|
-| R0 | Base |
+| P0 | Base |
 `;
     const status = parseStatusSection(md);
     assert.ok(status !== null);
     assert.ok(status.includes("### Active Focus"));
     assert.ok(status.includes("## second-level hash inside code fence"));
     assert.ok(status.includes("- Bullet after fence"));
-    assert.equal(status.includes("## Rings"), false);
+    assert.equal(status.includes("## Phases"), false);
 
     // Also terminates cleanly on a top-level `# ` heading.
     const h1Stop = parseStatusSection("# Plan\n\n## Status\nHello\n# Next Doc\nIgnored\n");
@@ -171,8 +171,8 @@ echo ok
     assert.ok(state.statusMarkdown && state.statusMarkdown.includes("### Wave 2 Snapshot"));
     assert.ok(state.statusHtml && state.statusHtml.includes("<h3>Wave 2 Snapshot</h3>"));
     assert.ok(state.statusHtml.includes("<blockquote>"));
-    assert.equal(state.summary.wave, "Wave 2 (R1 Core Storage & Query Engine)");
-    assert.deepEqual(state.summary.ringOrder, ["R0", "R1", "R2"]);
+    assert.equal(state.summary.wave, "Wave 2 (P1 Core Storage & Query Engine)");
+    assert.deepEqual(state.summary.phaseOrder, ["P0", "P1", "P2"]);
     assert.equal(state.nodes.length, 9);
     assert.equal(state.summary.done, 3);
     assert.equal(state.summary.verified, 1);
@@ -182,7 +182,7 @@ echo ok
     assert.equal(state.summary.waiting, 3);
     assert.equal(state.summary.subdagParents, 5);
     assert.equal(state.summary.subnodeTotal, 16);
-    assert.deepEqual(state.summary.ringsProgress, {
+    assert.deepEqual(state.summary.phasesProgress, {
       total: 3,
       done: 1,
       verified: 0,
@@ -216,7 +216,7 @@ echo ok
       blocked: 0,
     });
 
-    const verified = state.nodes.find((n) => n.id === "R1-01");
+    const verified = state.nodes.find((n) => n.id === "P1-01");
     assert.ok(verified);
     assert.equal(verified.state, "verified");
     assert.equal(verified.owner, "");
@@ -230,7 +230,7 @@ echo ok
     const doneNodes = sortCompletedNodes(state.nodes.filter((n) => n.state === "done"));
     assert.deepEqual(
       doneNodes.map((n) => n.id),
-      ["R0-03", "R0-02", "R0-01"],
+      ["P0-03", "P0-02", "P0-01"],
     );
     assert.equal(doneNodes[0].completedAt, "2026-11-29T19:10:00Z");
     assert.equal(doneNodes[0].completionOrder, 2);
@@ -396,26 +396,26 @@ Invalid timestamp should be flagged.
 });
 
 describe("DAG and sub-DAG validation rules", () => {
-  it("reports duplicate rings, duplicate IDs, unknown needs, and self-needs", () => {
+  it("reports duplicate phases, duplicate IDs, unknown needs, and self-needs", () => {
     const md = `# Test
-## Rings
-| Ring | Title |
+## Phases
+| Phase | Title |
 | --- | --- |
-| R0 | Base |
-| R0 | Base Dup |
+| P0 | Base |
+| P0 | Base Dup |
 
 ## Items by level
 | Lvl | Id | Title | Size | Hard? | Needs | Files |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | R0-01 | Done: First | S | no | none | a.ts |
-| 0 | R0-01 | Dup | S | no | none | b.ts |
-| 1 | R0-02 | Self and missing | S | no | R0-02, R9-99 | c.ts |
+| 0 | P0-01 | Done: First | S | no | none | a.ts |
+| 0 | P0-01 | Dup | S | no | none | b.ts |
+| 1 | P0-02 | Self and missing | S | no | P0-02, P9-99 | c.ts |
 `;
     const s = buildPlanState(md);
-    assert.ok(s.problems.some((p) => p.includes("DUPLICATE RING: R0")));
-    assert.ok(s.problems.some((p) => p.includes("DUPLICATE ID: R0-01")));
-    assert.ok(s.problems.some((p) => p.includes("SELF NEED: R0-02 -> R0-02")));
-    assert.ok(s.problems.some((p) => p.includes("UNKNOWN NEED: R0-02 needs unknown id R9-99")));
+    assert.ok(s.problems.some((p) => p.includes("DUPLICATE PHASE: P0")));
+    assert.ok(s.problems.some((p) => p.includes("DUPLICATE ID: P0-01")));
+    assert.ok(s.problems.some((p) => p.includes("SELF NEED: P0-02 -> P0-02")));
+    assert.ok(s.problems.some((p) => p.includes("UNKNOWN NEED: P0-02 needs unknown id P9-99")));
   });
 
   it("reports macro cycles", () => {
@@ -446,48 +446,48 @@ describe("DAG and sub-DAG validation rules", () => {
     assert.ok(s.problems.some((p) => p.includes("VERIFIED BEFORE NEED: R0-03 is Verified but R0-01 is active")));
   });
 
-  it("reports ring-skipping macro edges and validates funneled transitively reduced graphs cleanly", () => {
-    const skippingMd = `# Ring Skip Test
-## Rings
-| Ring | Title |
+  it("reports phase-skipping macro edges and validates funneled transitively reduced graphs cleanly", () => {
+    const skippingMd = `# Phase Skip Test
+## Phases
+| Phase | Title |
 | --- | --- |
-| R0 | Core |
-| R1 | Middle |
-| R2 | Outer |
+| P0 | Core |
+| P1 | Middle |
+| P2 | Outer |
 
 ## Items by level
 | Lvl | Id | Title | Size | Hard? | Needs | Files |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | R0-01 | Done: Base | S | no | none | a.ts |
-| 1 | R0-audit | R0 audit | S | no | R0-01 | a.ts |
-| 1 | R1-01 | R1 core | S | no | R0-01 | b.ts |
-| 2 | R1-02 | R1 closing | S | no | R1-01 | b.ts |
-| 3 | R2-01 | R2 entry skipping R1 | S | no | R1-02, R0-audit | c.ts |
+| 0 | P0-01 | Done: Base | S | no | none | a.ts |
+| 1 | P0-audit | P0 audit | S | no | P0-01 | a.ts |
+| 1 | P1-01 | P1 core | S | no | P0-01 | b.ts |
+| 2 | P1-02 | P1 closing | S | no | P1-01 | b.ts |
+| 3 | P2-01 | P2 entry skipping P1 | S | no | P1-02, P0-audit | c.ts |
 `;
     const bad = buildPlanState(skippingMd);
     assert.ok(
       bad.problems.some((p) =>
         p.includes(
-          "RING-SKIPPING NEED: R2-01 (R2) needs R0-audit (R0), skipping intermediate ring(s); funnel R0-audit into an upper-bound task in R1 and simplify transitive edges",
+          "PHASE-SKIPPING NEED: P2-01 (P2) needs P0-audit (P0), skipping intermediate phase(s); funnel P0-audit into an upper-bound task in P1 and simplify transitive edges",
         ),
       ),
     );
 
-    // After funneling R0-audit -> R1-02 without removing R0-audit -> R2-01,
-    // both ring-skipping and redundant transitive edges are flagged.
+    // After funneling P0-audit -> P1-02 without removing P0-audit -> P2-01,
+    // both phase-skipping and redundant transitive edges are flagged.
     const unsimplifiedMd = skippingMd.replace(
-      "| 2 | R1-02 | R1 closing | S | no | R1-01 | b.ts |",
-      "| 2 | R1-02 | R1 closing | S | no | R1-01, R0-audit | b.ts |",
+      "| 2 | P1-02 | P1 closing | S | no | P1-01 | b.ts |",
+      "| 2 | P1-02 | P1 closing | S | no | P1-01, P0-audit | b.ts |",
     );
     const mid = buildPlanState(unsimplifiedMd);
-    assert.ok(mid.problems.some((p) => p.includes("RING-SKIPPING NEED: R2-01 (R2) needs R0-audit (R0)")));
-    assert.ok(mid.problems.some((p) => p.includes("REDUNDANT NEED: R2-01 needs R0-audit")));
+    assert.ok(mid.problems.some((p) => p.includes("PHASE-SKIPPING NEED: P2-01 (P2) needs P0-audit (P0)")));
+    assert.ok(mid.problems.some((p) => p.includes("REDUNDANT NEED: P2-01 needs P0-audit")));
 
-    // After iterative transitive reduction removes the implied direct edge R0-audit -> R2-01,
+    // After iterative transitive reduction removes the implied direct edge P0-audit -> P2-01,
     // the graph stabilizes with zero problems.
     const simplifiedMd = unsimplifiedMd.replace(
-      "| 3 | R2-01 | R2 entry skipping R1 | S | no | R1-02, R0-audit | c.ts |",
-      "| 3 | R2-01 | R2 entry | S | no | R1-02 | c.ts |",
+      "| 3 | P2-01 | P2 entry skipping P1 | S | no | P1-02, P0-audit | c.ts |",
+      "| 3 | P2-01 | P2 entry | S | no | P1-02 | c.ts |",
     );
     const clean = buildPlanState(simplifiedMd);
     assert.deepEqual(clean.problems, []);

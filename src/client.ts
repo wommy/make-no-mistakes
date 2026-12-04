@@ -1,6 +1,6 @@
 // Generic live DAG viewer client: subscribes to SSE /api/events, fetches
 // /api/state, requests compound/compact Sugiyama layouts from /api/layout, and
-// renders ring/phase bands, nested code-module sub-DAGs inside macro boxes,
+// renders phase bands, nested code-module sub-DAGs inside macro boxes,
 // bold macro edges and arrowheads, hover/click transitive dependency cones,
 // search/filters, and an interactive Inspector + Live Queue sidebar.
 
@@ -13,13 +13,13 @@ interface SubNode {
 interface SubEdge { from: string; to: string }
 interface Node {
   id: string; level: number; title: string; cleanTitle: string; short: string;
-  ring: string; owner: string; files: string[]; size: string; hard: boolean;
+  phase: string; owner: string; files: string[]; size: string; hard: boolean;
   needs: string[]; dependents: string[]; state: NodeState; ready: boolean;
   completedAt: string | null; completionOrder: number | null;
   completionMarkdown: string | null; completionHtml: string | null;
   subnodes: SubNode[]; subedges: SubEdge[];
 }
-interface RingSummary {
+interface PhaseSummary {
   id: string; name: string; total: number; done: number; verified: number;
   verifying: number; active: number; ready: number; blocked: number;
 }
@@ -31,8 +31,8 @@ interface GraphSummary {
   total: number; done: number; verified: number; verifying: number; active: number;
   ready: number; waiting: number; deferred: number; blocked: number;
   subdagParents: number; subnodeTotal: number; subnodeDone: number;
-  ringsProgress?: ProgressCounts; goals?: ProgressCounts; tasks?: ProgressCounts;
-  wave: string; ringOrder: string[]; rings: RingSummary[];
+  phasesProgress?: ProgressCounts; goals?: ProgressCounts; tasks?: ProgressCounts;
+  wave: string; phaseOrder: string[]; phases: PhaseSummary[];
 }
 interface State {
   now: number;
@@ -136,7 +136,7 @@ function smoothPath(pts: Point[]): string {
   return d;
 }
 
-// Header layout: title/wave/progress/counts/search/tools + ring ribbon & status filters.
+// Header layout: title/wave/progress/counts/search/tools + phase ribbon & status filters.
 const top = el("header");
 const rowMain = el("div", "hdr-row hdr-main");
 const brand = el("div", "brand");
@@ -220,7 +220,7 @@ let selectedSub: { parent: string; id: string } | null = null;
 let hovered: string | null = null;
 let hoveredSub: { parent: string; id: string } | null = null;
 let statusFilter: string | null = null;
-let ringFilter: string | null = null;
+let phaseFilter: string | null = null;
 let showSubDags = true;
 
 let freshBody = "";
@@ -256,9 +256,9 @@ function fit(ids?: string[], maxZoom = 1.15): void {
     y0 = Math.min(y0, 0);
     y1 = Math.max(y1, extent.h);
   } else if (lastLayout?.bands && current) {
-    const rings = new Set(list.map((id) => nodeById.get(id)?.ring).filter(Boolean));
+    const phases = new Set(list.map((id) => nodeById.get(id)?.phase).filter(Boolean));
     for (const band of lastLayout.bands) {
-      if (rings.has(band.id)) {
+      if (phases.has(band.id)) {
         y0 = Math.min(y0, band.y);
         y1 = Math.max(y1, band.y + band.h);
       }
@@ -352,7 +352,7 @@ function toggleSubDags(): void {
 
 function resetFilters(): void {
   statusFilter = null;
-  ringFilter = null;
+  phaseFilter = null;
   search.value = "";
   updateFilterChips();
   applyHighlightAndFilters();
@@ -369,11 +369,11 @@ function toggleStatusFilter(key: string): void {
   }
 }
 
-function toggleRingFilter(ring: string): void {
-  ringFilter = ringFilter === ring ? null : ring;
+function togglePhaseFilter(phase: string): void {
+  phaseFilter = phaseFilter === phase ? null : phase;
   updateFilterChips();
   applyHighlightAndFilters();
-  if (ringFilter) {
+  if (phaseFilter) {
     const ids = matchingIds();
     if (ids.length > 0) fit(ids);
   }
@@ -381,23 +381,23 @@ function toggleRingFilter(ring: string): void {
 
 function updateFilterChips(): void {
   for (const [k, btn] of legendButtons) btn.classList.toggle("active-filter", statusFilter === k);
-  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.ring")) {
-    cell.classList.toggle("active-filter", ringFilter === cell.dataset.ring);
+  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.phase")) {
+    cell.classList.toggle("active-filter", phaseFilter === cell.dataset.phase);
   }
   for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.goal")) {
     cell.classList.toggle("selected", selected === cell.dataset.id);
   }
   filterStatus.replaceChildren();
-  if (ringFilter) {
-    const rInfo = current?.summary.rings.find((r) => r.id === ringFilter);
+  if (phaseFilter) {
+    const pInfo = current?.summary.phases.find((p) => p.id === phaseFilter);
     const pill = el(
       "button",
-      "active-ring-pill",
-      `Ring: ${ringFilter}${rInfo && rInfo.name !== rInfo.id ? ` · ${rInfo.name}` : ""} ×`,
+      "active-phase-pill",
+      `Phase: ${phaseFilter}${pInfo && pInfo.name !== pInfo.id ? ` · ${pInfo.name}` : ""} ×`,
     );
     pill.type = "button";
-    pill.title = "Clear ring filter";
-    pill.addEventListener("click", () => toggleRingFilter(ringFilter!));
+    pill.title = "Clear phase filter";
+    pill.addEventListener("click", () => togglePhaseFilter(phaseFilter!));
     filterStatus.append(pill);
   }
 }
@@ -409,10 +409,10 @@ function subMatchesQuery(sn: SubNode, query: string): boolean {
 }
 
 function matchesFilter(n: Node, query: string): boolean {
-  if (ringFilter && n.ring !== ringFilter) return false;
+  if (phaseFilter && n.phase !== phaseFilter) return false;
   if (statusFilter && effectiveStatus(n) !== statusFilter) return false;
   if (query !== "") {
-    const hay = `${n.id} ${n.cleanTitle} ${n.owner} ${n.files.join(" ")} ${n.ring}`.toLowerCase();
+    const hay = `${n.id} ${n.cleanTitle} ${n.owner} ${n.files.join(" ")} ${n.phase}`.toLowerCase();
     const subHit = n.subnodes.some((sn) => subMatchesQuery(sn, query));
     if (!hay.includes(query) && !subHit) return false;
   }
@@ -422,7 +422,7 @@ function matchesFilter(n: Node, query: string): boolean {
 function matchingIds(): string[] {
   if (!current) return [];
   const q = search.value.trim().toLowerCase();
-  if (!ringFilter && !statusFilter && q === "") return current.nodes.map((n) => n.id);
+  if (!phaseFilter && !statusFilter && q === "") return current.nodes.map((n) => n.id);
   return current.nodes.filter((n) => matchesFilter(n, q)).map((n) => n.id);
 }
 
@@ -532,7 +532,7 @@ async function relayout(s: State): Promise<void> {
     nodes: s.nodes.map((n) => {
       const sz = sizeOf(n);
       const base: Record<string, unknown> = { id: n.id, w: sz.w, h: sz.h };
-      if (n.ring) base.group = n.ring;
+      if (n.phase) base.group = n.phase;
       if (showSubDags && n.subnodes.length > 0) {
         base.headerH = COMPOUND_HEADER_H;
         base.subdag = {
@@ -544,7 +544,7 @@ async function relayout(s: State): Promise<void> {
     }),
     edges: edgesOf(s),
   };
-  if (s.summary.ringOrder.length > 0) graph.groupOrder = s.summary.ringOrder;
+  if (s.summary.phaseOrder.length > 0) graph.groupOrder = s.summary.phaseOrder;
 
   const body = JSON.stringify({ mode, graph });
   if (body === freshBody) return;
@@ -561,31 +561,31 @@ async function relayout(s: State): Promise<void> {
 
 function drawBands(l: Layout, s: State): void {
   bandLayer.replaceChildren();
-  const rings = s.summary.rings;
-  if (rings.length === 0) return;
-  const ringById = new Map(rings.map((r) => [r.id, r]));
+  const phases = s.summary.phases;
+  if (phases.length === 0) return;
+  const phaseById = new Map(phases.map((p) => [p.id, p]));
 
   let bandList: BandRect[] = l.bands ?? [];
   if (bandList.length === 0) {
     const bounds = new Map<string, { y0: number; y1: number }>();
     for (const n of s.nodes) {
-      if (!n.ring) continue;
+      if (!n.phase) continue;
       const b = l.boxes[n.id];
       if (!b) continue;
-      const cur = bounds.get(n.ring);
+      const cur = bounds.get(n.phase);
       const topY = b.y - b.h / 2;
       const botY = b.y + b.h / 2;
-      if (!cur) bounds.set(n.ring, { y0: topY, y1: botY });
+      if (!cur) bounds.set(n.phase, { y0: topY, y1: botY });
       else {
         cur.y0 = Math.min(cur.y0, topY);
         cur.y1 = Math.max(cur.y1, botY);
       }
     }
-    bandList = rings.flatMap((r) => {
-      const b = bounds.get(r.id);
+    bandList = phases.flatMap((p) => {
+      const b = bounds.get(p.id);
       if (!b) return [];
       const y = Math.max(4, b.y0 - 82);
-      return [{ id: r.id, y, h: b.y1 - y + 22, headerH: 64 }];
+      return [{ id: p.id, y, h: b.y1 - y + 22, headerH: 64 }];
     });
   }
 
@@ -593,13 +593,13 @@ function drawBands(l: Layout, s: State): void {
   const bandW = Math.max(420, l.w - padX * 2);
   let idx = 0;
   for (const band of bandList) {
-    const r = ringById.get(band.id);
-    if (!r) continue;
+    const p = phaseById.get(band.id);
+    if (!p) continue;
     const parity = idx % 2 === 0 ? "even" : "odd";
     const statusCls =
-      r.done === r.total
+      p.done === p.total
         ? " all-done"
-        : r.active > 0 || r.verifying > 0 || r.verified > 0
+        : p.active > 0 || p.verifying > 0 || p.verified > 0
           ? " has-live"
           : "";
 
@@ -609,7 +609,7 @@ function drawBands(l: Layout, s: State): void {
       width: String(bandW),
       height: String(band.h),
       rx: "16",
-      class: `ring-band ${parity}${statusCls}`,
+      class: `phase-band ${parity}${statusCls}`,
     });
 
     const hdrH = band.headerH;
@@ -619,7 +619,7 @@ function drawBands(l: Layout, s: State): void {
       width: String(bandW - 2),
       height: String(hdrH),
       rx: "15",
-      class: `ring-band-hdr ${parity}${statusCls}`,
+      class: `phase-band-hdr ${parity}${statusCls}`,
     });
 
     const sep = svgEl("line", {
@@ -627,10 +627,10 @@ function drawBands(l: Layout, s: State): void {
       y1: String(band.y + hdrH),
       x2: String(padX + bandW - 1),
       y2: String(band.y + hdrH),
-      class: `ring-band-sep${statusCls}`,
+      class: `phase-band-sep${statusCls}`,
     });
 
-    const badgeW = Math.max(78, r.id.length * 22 + 28);
+    const badgeW = Math.max(78, p.id.length * 22 + 28);
     const badgeH = 44;
     const badgeX = padX + 18;
     const badgeY = band.y + Math.round((hdrH - badgeH) / 2);
@@ -640,36 +640,36 @@ function drawBands(l: Layout, s: State): void {
       width: String(badgeW),
       height: String(badgeH),
       rx: "10",
-      class: `ring-badge-bg${statusCls}`,
+      class: `phase-badge-bg${statusCls}`,
     });
     const badgeTxt = svgEl("text", {
       x: String(badgeX + badgeW / 2),
       y: String(band.y + Math.round(hdrH / 2) + 11),
       "text-anchor": "middle",
-      class: `ring-badge-text${statusCls ? " on-accent" : ""}`,
+      class: `phase-badge-text${statusCls ? " on-accent" : ""}`,
     });
-    badgeTxt.textContent = r.id;
+    badgeTxt.textContent = p.id;
 
     const compactHdr = bandW < 1150;
     const titleX = badgeX + badgeW + 20;
     const titleTxt = svgEl("text", {
       x: String(titleX),
       y: String(compactHdr ? band.y + 31 : band.y + Math.round(hdrH / 2) + 11),
-      class: compactHdr ? "ring-band-title compact" : "ring-band-title",
+      class: compactHdr ? "phase-band-title compact" : "phase-band-title",
     });
-    titleTxt.textContent = r.name;
+    titleTxt.textContent = p.name;
 
-    const countsTxt: string[] = [`${r.done}/${r.total} done`];
-    if (r.verified > 0) countsTxt.push(`${r.verified} verified`);
-    if (r.verifying > 0) countsTxt.push(`${r.verifying} verifying`);
-    if (r.active > 0) countsTxt.push(`${r.active} active`);
-    if (r.ready > 0) countsTxt.push(`${r.ready} ready`);
-    if (r.blocked > 0) countsTxt.push(`${r.blocked} blocked`);
+    const countsTxt: string[] = [`${p.done}/${p.total} done`];
+    if (p.verified > 0) countsTxt.push(`${p.verified} verified`);
+    if (p.verifying > 0) countsTxt.push(`${p.verifying} verifying`);
+    if (p.active > 0) countsTxt.push(`${p.active} active`);
+    if (p.ready > 0) countsTxt.push(`${p.ready} ready`);
+    if (p.blocked > 0) countsTxt.push(`${p.blocked} blocked`);
     const metaTxt = svgEl("text", {
       x: String(compactHdr ? titleX : padX + bandW - 24),
       y: String(compactHdr ? band.y + 57 : band.y + Math.round(hdrH / 2) + 9),
       "text-anchor": compactHdr ? "start" : "end",
-      class: `ring-band-meta${compactHdr ? " compact" : ""}${statusCls}`,
+      class: `phase-band-meta${compactHdr ? " compact" : ""}${statusCls}`,
     });
     metaTxt.textContent = countsTxt.join(compactHdr ? " · " : "  ·  ");
 
@@ -774,7 +774,7 @@ function applyHighlightAndFilters(): void {
   const upNodes = focus ? ancestorsOf(focus) : null;
   const downNodes = focus ? descendantsOf(focus) : null;
   const q = search.value.trim().toLowerCase();
-  const hasFilter = ringFilter !== null || statusFilter !== null || q !== "";
+  const hasFilter = phaseFilter !== null || statusFilter !== null || q !== "";
 
   for (const [id, card] of cards) {
     const n = nodeById.get(id);
@@ -982,14 +982,14 @@ function topoOrderSubnodes(subnodes: SubNode[]): SubNode[] {
   return out;
 }
 
-function ringCellStatus(r: RingSummary): string {
-  if (r.total > 0 && r.done === r.total) return "done";
-  if (r.total > 0 && r.done + r.verified === r.total) return "verified";
-  if (r.blocked > 0) return "blocked";
-  if (r.active > 0) return "active";
-  if (r.verifying > 0) return "verifying";
-  if (r.verified > 0) return "verified";
-  if (r.ready > 0) return "ready";
+function phaseCellStatus(p: PhaseSummary): string {
+  if (p.total > 0 && p.done === p.total) return "done";
+  if (p.total > 0 && p.done + p.verified === p.total) return "verified";
+  if (p.blocked > 0) return "blocked";
+  if (p.active > 0) return "active";
+  if (p.verifying > 0) return "verifying";
+  if (p.verified > 0) return "verified";
+  if (p.ready > 0) return "ready";
   return "unstarted";
 }
 
@@ -1033,17 +1033,17 @@ function renderHierarchyProgress(s: State): void {
   const cmpGoals = (a: Node, b: Node) =>
     a.level - b.level || a.id.localeCompare(b.id, undefined, { numeric: true });
 
-  const hasRings = sum.rings.length > 0;
-  const groups: { ring: RingSummary | null; goals: Node[] }[] = [];
-  if (hasRings) {
-    for (const r of sum.rings) {
-      const goals = s.nodes.filter((n) => n.ring === r.id).sort(cmpGoals);
-      if (goals.length > 0) groups.push({ ring: r, goals });
+  const hasPhases = sum.phases.length > 0;
+  const groups: { phase: PhaseSummary | null; goals: Node[] }[] = [];
+  if (hasPhases) {
+    for (const p of sum.phases) {
+      const goals = s.nodes.filter((n) => n.phase === p.id).sort(cmpGoals);
+      if (goals.length > 0) groups.push({ phase: p, goals });
     }
-    const unringed = s.nodes.filter((n) => !n.ring).sort(cmpGoals);
-    if (unringed.length > 0) groups.push({ ring: null, goals: unringed });
+    const unphased = s.nodes.filter((n) => !n.phase).sort(cmpGoals);
+    if (unphased.length > 0) groups.push({ phase: null, goals: unphased });
   } else {
-    groups.push({ ring: null, goals: [...s.nodes].sort(cmpGoals) });
+    groups.push({ phase: null, goals: [...s.nodes].sort(cmpGoals) });
   }
 
   const slotsByGoal = new Map<string, number>();
@@ -1059,56 +1059,56 @@ function renderHierarchyProgress(s: State): void {
 
   const trackCols = `repeat(${totalSlots}, minmax(0, 1fr))`;
 
-  // Row 1: Rings (spans across all child goals/tasks; click filters/focuses ring).
-  if (hasRings) {
-    const ringTrack = el("div", "hier-track rings");
-    ringTrack.style.gridTemplateColumns = trackCols;
+  // Row 1: Phases (spans across all child goals/tasks; click filters/focuses phase).
+  if (hasPhases) {
+    const phaseTrack = el("div", "hier-track phases");
+    phaseTrack.style.gridTemplateColumns = trackCols;
     for (const grp of groups) {
-      let ringSlots = 0;
+      let phaseSlots = 0;
       let taskTotal = 0;
       let taskDoneVer = 0;
       for (const g of grp.goals) {
-        ringSlots += slotsByGoal.get(g.id) ?? 1;
+        phaseSlots += slotsByGoal.get(g.id) ?? 1;
         taskTotal += g.subnodes.length;
         for (const sn of g.subnodes) {
           if (sn.state === "done" || sn.state === "verified") taskDoneVer++;
         }
       }
-      if (grp.ring) {
-        const r = grp.ring;
-        const st = ringCellStatus(r);
+      if (grp.phase) {
+        const p = grp.phase;
+        const st = phaseCellStatus(p);
         const btn = el(
           "button",
-          `hier-cell ring ${st}${ringFilter === r.id ? " active-filter" : ""}`,
-          r.id,
+          `hier-cell phase ${st}${phaseFilter === p.id ? " active-filter" : ""}`,
+          p.id,
         );
         btn.type = "button";
-        btn.dataset.ring = r.id;
-        btn.style.gridColumn = `span ${ringSlots}`;
-        const goalDoneVer = r.done + r.verified;
-        const breakdown = r.verified > 0 ? ` (${r.done} done, ${r.verified} verified)` : "";
-        btn.title = `${r.id} · ${r.name} — Goals: ${goalDoneVer}/${r.total}${breakdown}${taskTotal > 0 ? ` · Tasks: ${taskDoneVer}/${taskTotal}` : ""}`;
-        btn.addEventListener("click", () => toggleRingFilter(r.id));
-        ringTrack.append(btn);
+        btn.dataset.phase = p.id;
+        btn.style.gridColumn = `span ${phaseSlots}`;
+        const goalDoneVer = p.done + p.verified;
+        const breakdown = p.verified > 0 ? ` (${p.done} done, ${p.verified} verified)` : "";
+        btn.title = `${p.id} · ${p.name} — Goals: ${goalDoneVer}/${p.total}${breakdown}${taskTotal > 0 ? ` · Tasks: ${taskDoneVer}/${taskTotal}` : ""}`;
+        btn.addEventListener("click", () => togglePhaseFilter(p.id));
+        phaseTrack.append(btn);
       } else {
-        const span = el("div", "hier-cell ring unstarted", "…");
-        span.style.gridColumn = `span ${ringSlots}`;
+        const span = el("div", "hier-cell phase unstarted", "…");
+        span.style.gridColumn = `span ${phaseSlots}`;
         span.title = `Ungrouped goals (${grp.goals.length})`;
-        ringTrack.append(span);
+        phaseTrack.append(span);
       }
     }
-    const ringsProg: ProgressCounts = sum.ringsProgress ?? {
-      total: sum.rings.length,
-      done: sum.rings.filter((r) => r.total > 0 && r.done === r.total).length,
-      verified: sum.rings.filter((r) => r.total > 0 && r.done < r.total && r.done + r.verified === r.total).length,
-      verifying: sum.rings.filter((r) => r.verifying > 0).length,
-      active: sum.rings.filter((r) => r.active > 0).length,
-      ready: sum.rings.filter((r) => r.ready > 0).length,
+    const phasesProg: ProgressCounts = sum.phasesProgress ?? {
+      total: sum.phases.length,
+      done: sum.phases.filter((p) => p.total > 0 && p.done === p.total).length,
+      verified: sum.phases.filter((p) => p.total > 0 && p.done < p.total && p.done + p.verified === p.total).length,
+      verifying: sum.phases.filter((p) => p.verifying > 0).length,
+      active: sum.phases.filter((p) => p.active > 0).length,
+      ready: sum.phases.filter((p) => p.ready > 0).length,
       waiting: 0,
       deferred: 0,
-      blocked: sum.rings.filter((r) => r.blocked > 0).length,
+      blocked: sum.phases.filter((p) => p.blocked > 0).length,
     };
-    hierProgress.append(ringTrack, makeSummaryLabel("Rings", ringsProg));
+    hierProgress.append(phaseTrack, makeSummaryLabel("Phases", phasesProg));
   }
 
   // Row 2: Goals (each goal spans across its sub-tasks below; click selects & pans).
@@ -1533,9 +1533,9 @@ function showDetail(id: string): void {
 
   const heading = el("div", "detail-head");
   heading.append(el("h2", "", n.id));
-  if (n.ring) {
-    const rInfo = current?.summary.rings.find((r) => r.id === n.ring);
-    heading.append(el("span", "ring-tag", rInfo ? `${rInfo.id} · ${rInfo.name}` : n.ring));
+  if (n.phase) {
+    const pInfo = current?.summary.phases.find((p) => p.id === n.phase);
+    heading.append(el("span", "phase-tag", pInfo ? `${pInfo.id} · ${pInfo.name}` : n.phase));
   }
   const stKey = effectiveStatus(n);
   heading.append(el("span", `chip ${stKey}`, STATE_LABELS[stKey] ?? stKey), makeDetailCloseBtn());

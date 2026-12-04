@@ -1,6 +1,6 @@
 // Sugiyama layered graph layout using d3-dag with count-balanced layers,
 // aspect-ratio targeting, crossing reduction, horizontal narrowing, nested
-// sub-DAG sizing, and disjoint ring/phase bands.
+// sub-DAG sizing, and disjoint phase bands.
 
 import { coordCenter, decrossDfs, graph, layerSeparation, layeringSimplex, sugiyama, twolayerAgg } from "d3-dag";
 import { narrow } from "./narrow.ts";

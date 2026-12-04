@@ -1,5 +1,5 @@
 // Pure parser, validator, and summarizer for two-level plan_dag.md files
-// (macro DAG + optional ring/phase table + optional ## Status +
+// (macro DAG + optional phase table + optional ## Status +
 // nested module sub-DAGs + optional ## Completion log).
 
 import { renderCompletionMarkdown, renderStatusMarkdown } from "./markdown.ts";
@@ -13,7 +13,7 @@ export type NodeState =
   | "waiting"
   | "blocked";
 
-export interface RingDef {
+export interface PhaseDef {
   id: string;
   name: string;
 }
@@ -70,7 +70,7 @@ export interface ViewNode {
   title: string;
   cleanTitle: string;
   short: string;
-  ring: string;
+  phase: string;
   owner: string;
   files: string[];
   size: string;
@@ -87,7 +87,7 @@ export interface ViewNode {
   subedges: SubEdge[];
 }
 
-export interface RingSummary {
+export interface PhaseSummary {
   id: string;
   name: string;
   total: number;
@@ -124,12 +124,12 @@ export interface GraphSummary {
   subdagParents: number;
   subnodeTotal: number;
   subnodeDone: number;
-  ringsProgress: ProgressCounts;
+  phasesProgress: ProgressCounts;
   goals: ProgressCounts;
   tasks: ProgressCounts;
   wave: string;
-  ringOrder: string[];
-  rings: RingSummary[];
+  phaseOrder: string[];
+  phases: PhaseSummary[];
 }
 
 export interface PlanGraphState {
@@ -485,13 +485,13 @@ export function shortLabel(title: string): string {
   return (out === "" ? clause.slice(0, 40) : out) + "…";
 }
 
-// Parses an optional `## Rings` (or `## Layers` / `## Phases`) Markdown table:
-// `| Ring | Title |` (also accepts `Layer` or `Phase` as the first header cell).
-export function parseRings(markdown: string): RingDef[] {
+// Parses an optional `## Phases` (also accepting `## Layers` or legacy `## Rings`) Markdown table:
+// `| Phase | Title |` (also accepts `Layer` or `Ring` as the first header cell).
+export function parsePhases(markdown: string): PhaseDef[] {
   const lines = markdown.split("\n");
-  const start = lines.findIndex((l) => /^##\s+(Rings|Layers|Phases)\b/i.test(l));
+  const start = lines.findIndex((l) => /^##\s+(Phases|Layers|Rings)\b/i.test(l));
   if (start < 0) return [];
-  const rings: RingDef[] = [];
+  const phases: PhaseDef[] = [];
   for (let i = start + 1; i < lines.length && !lines[i].startsWith("## "); i++) {
     const line = lines[i];
     if (!line.startsWith("|")) continue;
@@ -502,13 +502,13 @@ export function parseRings(markdown: string): RingDef[] {
     if (
       id === "" ||
       /^-+$/.test(id) ||
-      /^(ring|layer|phase|id)$/i.test(id)
+      /^(phase|layer|ring|id)$/i.test(id)
     ) {
       continue;
     }
-    rings.push({ id, name: name || id });
+    phases.push({ id, name: name || id });
   }
-  return rings;
+  return phases;
 }
 
 export function parsePlan(markdown: string): PlanRow[] {
@@ -562,21 +562,21 @@ export function parseSubPlan(markdown: string): SubPlanRow[] {
   return rows;
 }
 
-// Resolves a macro node's ring/phase ID. Checks declared `## Rings` prefixes
-// longest-first so e.g. `R10-01` matches `R10` rather than `R1`, then falls
-// back to generic ID prefixes such as `R0`, `P1`, `M2`, or `CORE`.
-export function ringOf(id: string, declaredRings: readonly RingDef[] = []): string {
-  if (declaredRings.length > 0) {
-    const sorted = [...declaredRings].sort((a, b) => b.id.length - a.id.length);
-    for (const r of sorted) {
+// Resolves a macro node's phase ID. Checks declared `## Phases` prefixes
+// longest-first so e.g. `P10-01` matches `P10` rather than `P1`, then falls
+// back to generic ID prefixes such as `P0`, `R1`, `M2`, or `CORE`.
+export function phaseOf(id: string, declaredPhases: readonly PhaseDef[] = []): string {
+  if (declaredPhases.length > 0) {
+    const sorted = [...declaredPhases].sort((a, b) => b.id.length - a.id.length);
+    for (const p of sorted) {
       if (
-        id === r.id ||
-        id.startsWith(`${r.id}-`) ||
-        id.startsWith(`${r.id}.`) ||
-        id.startsWith(`${r.id}:`) ||
-        id.startsWith(`${r.id}_`)
+        id === p.id ||
+        id.startsWith(`${p.id}-`) ||
+        id.startsWith(`${p.id}.`) ||
+        id.startsWith(`${p.id}:`) ||
+        id.startsWith(`${p.id}_`)
       ) {
-        return r.id;
+        return p.id;
       }
     }
   }
@@ -587,7 +587,7 @@ export function ringOf(id: string, declaredRings: readonly RingDef[] = []): stri
   return "";
 }
 
-function compareNaturalRing(a: string, b: string): number {
+function compareNaturalPhase(a: string, b: string): number {
   const ma = /^([A-Za-z]+)(\d+)$/.exec(a);
   const mb = /^([A-Za-z]+)(\d+)$/.exec(b);
   if (ma && mb && ma[1] === mb[1]) return Number(ma[2]) - Number(mb[2]);
@@ -652,21 +652,21 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
   const waveHint = parseWaveHint(markdown);
   const statusMarkdown = parseStatusSection(markdown);
   const statusHtml = statusMarkdown !== null ? renderStatusMarkdown(statusMarkdown) : null;
-  const declaredRings = parseRings(markdown);
+  const declaredPhases = parsePhases(markdown);
   const planRows = parsePlan(markdown);
   const subRows = parseSubPlan(markdown);
   const completionEntries = parseCompletionLog(markdown);
   const problems: string[] = [];
 
-  const ringNameById = new Map<string, string>();
+  const phaseNameById = new Map<string, string>();
   const declaredOrder: string[] = [];
-  for (const r of declaredRings) {
-    if (ringNameById.has(r.id)) {
-      problems.push(`DUPLICATE RING: ${r.id}`);
+  for (const p of declaredPhases) {
+    if (phaseNameById.has(p.id)) {
+      problems.push(`DUPLICATE PHASE: ${p.id}`);
       continue;
     }
-    ringNameById.set(r.id, r.name);
-    declaredOrder.push(r.id);
+    phaseNameById.set(p.id, p.name);
+    declaredOrder.push(p.id);
   }
 
   const uniqueRows: PlanRow[] = [];
@@ -710,21 +710,21 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
   const macroShape = shapeProblems(uniqueRows.map((r) => ({ id: r.id, needs: validNeedsOf(r) })));
   problems.push(...macroShape);
 
-  // Flag macro edges that skip one or more intermediate declared rings.
+  // Flag macro edges that skip one or more intermediate declared phases.
   if (declaredOrder.length > 0) {
-    const ringIndex = new Map<string, number>();
-    for (let i = 0; i < declaredOrder.length; i++) ringIndex.set(declaredOrder[i], i);
+    const phaseIndex = new Map<string, number>();
+    for (let i = 0; i < declaredOrder.length; i++) phaseIndex.set(declaredOrder[i], i);
     for (const r of uniqueRows) {
-      const ringB = ringOf(r.id, declaredRings);
-      const idxB = ringIndex.get(ringB);
+      const phaseB = phaseOf(r.id, declaredPhases);
+      const idxB = phaseIndex.get(phaseB);
       if (idxB === undefined) continue;
       for (const need of validNeedsOf(r)) {
-        const ringA = ringOf(need, declaredRings);
-        const idxA = ringIndex.get(ringA);
+        const phaseA = phaseOf(need, declaredPhases);
+        const idxA = phaseIndex.get(phaseA);
         if (idxA !== undefined && idxB > idxA + 1) {
-          const nextRing = declaredOrder[idxA + 1];
+          const nextPhase = declaredOrder[idxA + 1];
           problems.push(
-            `RING-SKIPPING NEED: ${r.id} (${ringB}) needs ${need} (${ringA}), skipping intermediate ring(s); funnel ${need} into an upper-bound task in ${nextRing} and simplify transitive edges`,
+            `PHASE-SKIPPING NEED: ${r.id} (${phaseB}) needs ${need} (${phaseA}), skipping intermediate phase(s); funnel ${need} into an upper-bound task in ${nextPhase} and simplify transitive edges`,
           );
         }
       }
@@ -771,7 +771,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
       title: r.title,
       cleanTitle: meta.clean,
       short: shortLabel(r.title),
-      ring: ringOf(r.id, declaredRings),
+      phase: phaseOf(r.id, declaredPhases),
       owner: meta.owner,
       files: r.files,
       size: r.size,
@@ -923,13 +923,13 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
     parentNode.subedges = subedges;
   }
 
-  const summary = summarizeGraph(nodes, ringNameById, declaredOrder, waveHint);
+  const summary = summarizeGraph(nodes, phaseNameById, declaredOrder, waveHint);
   return { title, statusMarkdown, statusHtml, summary, nodes, problems: [...new Set(problems)] };
 }
 
 export function summarizeGraph(
   nodes: ViewNode[],
-  ringNames: Map<string, string> = new Map(),
+  phaseNames: Map<string, string> = new Map(),
   declaredOrder: readonly string[] = [],
   waveHint = "",
 ): GraphSummary {
@@ -956,7 +956,7 @@ export function summarizeGraph(
     blocked: 0,
   };
   let subdagParents = 0;
-  const ringMap = new Map<string, RingSummary>();
+  const phaseMap = new Map<string, PhaseSummary>();
 
   for (const n of nodes) {
     const parentActionable =
@@ -988,12 +988,12 @@ export function summarizeGraph(
     else if (n.ready) goals.ready++;
     else goals.waiting++;
 
-    if (n.ring) {
-      let r = ringMap.get(n.ring);
-      if (!r) {
-        r = {
-          id: n.ring,
-          name: ringNames.get(n.ring) ?? n.ring,
+    if (n.phase) {
+      let p = phaseMap.get(n.phase);
+      if (!p) {
+        p = {
+          id: n.phase,
+          name: phaseNames.get(n.phase) ?? n.phase,
           total: 0,
           done: 0,
           verified: 0,
@@ -1002,31 +1002,31 @@ export function summarizeGraph(
           ready: 0,
           blocked: 0,
         };
-        ringMap.set(n.ring, r);
+        phaseMap.set(n.phase, p);
       }
-      r.total++;
-      if (n.state === "done") r.done++;
-      else if (n.state === "verified") r.verified++;
-      else if (n.state === "verifying") r.verifying++;
-      else if (n.state === "active") r.active++;
-      else if (n.state === "blocked") r.blocked++;
-      else if (n.ready) r.ready++;
+      p.total++;
+      if (n.state === "done") p.done++;
+      else if (n.state === "verified") p.verified++;
+      else if (n.state === "verifying") p.verifying++;
+      else if (n.state === "active") p.active++;
+      else if (n.state === "blocked") p.blocked++;
+      else if (n.ready) p.ready++;
     }
   }
 
   const declaredRank = new Map(declaredOrder.map((id, i) => [id, i]));
-  const rings = [...ringMap.values()].sort((a, b) => {
+  const phases = [...phaseMap.values()].sort((a, b) => {
     const ra = declaredRank.get(a.id);
     const rb = declaredRank.get(b.id);
     if (ra !== undefined && rb !== undefined) return ra - rb;
     if (ra !== undefined) return -1;
     if (rb !== undefined) return 1;
-    return compareNaturalRing(a.id, b.id);
+    return compareNaturalPhase(a.id, b.id);
   });
-  const ringOrder = rings.map((r) => r.id);
+  const phaseOrder = phases.map((p) => p.id);
 
-  const ringsProgress: ProgressCounts = {
-    total: rings.length,
+  const phasesProgress: ProgressCounts = {
+    total: phases.length,
     done: 0,
     verified: 0,
     verifying: 0,
@@ -1036,22 +1036,22 @@ export function summarizeGraph(
     deferred: 0,
     blocked: 0,
   };
-  for (const r of rings) {
-    if (r.total > 0 && r.done === r.total) ringsProgress.done++;
-    else if (r.total > 0 && r.done + r.verified === r.total) ringsProgress.verified++;
-    else if (r.blocked > 0) ringsProgress.blocked++;
-    else if (r.active > 0) ringsProgress.active++;
-    else if (r.verifying > 0) ringsProgress.verifying++;
-    else if (r.ready > 0) ringsProgress.ready++;
-    else ringsProgress.waiting++;
+  for (const p of phases) {
+    if (p.total > 0 && p.done === p.total) phasesProgress.done++;
+    else if (p.total > 0 && p.done + p.verified === p.total) phasesProgress.verified++;
+    else if (p.blocked > 0) phasesProgress.blocked++;
+    else if (p.active > 0) phasesProgress.active++;
+    else if (p.verifying > 0) phasesProgress.verifying++;
+    else if (p.ready > 0) phasesProgress.ready++;
+    else phasesProgress.waiting++;
   }
 
   let wave = waveHint;
   if (!wave) {
-    const liveRing = rings.find(
-      (r) => r.active > 0 || r.verifying > 0 || r.verified > 0 || r.ready > 0,
+    const livePhase = phases.find(
+      (p) => p.active > 0 || p.verifying > 0 || p.verified > 0 || p.ready > 0,
     );
-    wave = liveRing ? `${liveRing.id} · ${liveRing.name}` : "";
+    wave = livePhase ? `${livePhase.id} · ${livePhase.name}` : "";
   }
 
   return {
@@ -1067,11 +1067,11 @@ export function summarizeGraph(
     subdagParents,
     subnodeTotal: tasks.total,
     subnodeDone: tasks.done,
-    ringsProgress,
+    phasesProgress,
     goals,
     tasks,
     wave,
-    ringOrder,
-    rings,
+    phaseOrder,
+    phases,
   };
 }

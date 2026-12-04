@@ -15,7 +15,7 @@
   --band-hdr-live: rgba(2, 132, 199, 0.16); --band-hdr-done: rgba(31, 132, 73, 0.16);
   --band-badge: #1e293b; --band-badge-fg: #ffffff;
   --sub-vp-bg: rgba(255, 255, 255, 0.72); --sub-vp-line: rgba(15, 23, 42, 0.14);
-  --strip-div-ring: rgba(15, 23, 42, 0.24); --strip-div-goal: rgba(15, 23, 42, 0.20);
+  --strip-div-phase: rgba(15, 23, 42, 0.24); --strip-div-goal: rgba(15, 23, 42, 0.20);
   --strip-div-task: rgba(15, 23, 42, 0.13);
   --card-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
 }
@@ -36,7 +36,7 @@
     --band-hdr-live: rgba(56, 189, 248, 0.20); --band-hdr-done: rgba(63, 185, 112, 0.20);
     --band-badge: #e2e8f0; --band-badge-fg: #0f172a;
     --sub-vp-bg: rgba(15, 19, 24, 0.56); --sub-vp-line: rgba(255, 255, 255, 0.13);
-    --strip-div-ring: rgba(255, 255, 255, 0.22); --strip-div-goal: rgba(255, 255, 255, 0.16);
+    --strip-div-phase: rgba(255, 255, 255, 0.22); --strip-div-goal: rgba(255, 255, 255, 0.16);
     --strip-div-task: rgba(255, 255, 255, 0.11);
     --card-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
   }
@@ -68,7 +68,7 @@ h2 { font-size: 14.5px; font-weight: 700; margin: 0 0 6px; }
   background: var(--blocked-bg); color: var(--bad); border: 1.5px solid var(--bad);
 }
 
-/* Unified 3-row hierarchical progress strip (Rings -> Goals -> Tasks) */
+/* Unified 3-row hierarchical progress strip (Phases -> Goals -> Tasks) */
 .hier-progress {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
   row-gap: 2px; column-gap: 10px; align-items: center; width: 100%;
@@ -77,7 +77,7 @@ h2 { font-size: 14.5px; font-weight: 700; margin: 0 0 6px; }
   display: grid; width: 100%; min-width: 0; overflow: hidden;
   border-radius: 5px; border: 1px solid var(--line); background: var(--wait-bg);
 }
-.hier-track.rings { height: 22px; }
+.hier-track.phases { height: 22px; }
 .hier-track.goals { height: 12px; }
 .hier-track.tasks { height: 10px; }
 
@@ -94,11 +94,11 @@ h2 { font-size: 14.5px; font-weight: 700; margin: 0 0 6px; }
 }
 .hier-cell:focus-visible { outline: 2px solid var(--lit-up); outline-offset: -2px; z-index: 3; }
 
-.hier-cell.ring {
+.hier-cell.phase {
   font: 800 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: -0.02em; white-space: nowrap;
 }
-.hier-cell.ring:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring); }
+.hier-cell.phase:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase); }
 .hier-cell.goal:not(:last-child) { box-shadow: inset -1px 0 0 var(--strip-div-goal); }
 .hier-cell.task:not(:last-child) { box-shadow: inset -1px 0 0 var(--strip-div-task); }
 
@@ -119,21 +119,21 @@ h2 { font-size: 14.5px; font-weight: 700; margin: 0 0 6px; }
   color: var(--wait-fg);
 }
 
-.hier-cell.ring.done { box-shadow: inset 0 -2px 0 var(--done-line); }
-.hier-cell.ring.verified { box-shadow: inset 0 -2px 0 var(--verified-line); }
-.hier-cell.ring.verifying { box-shadow: inset 0 -2px 0 var(--verify-line); }
-.hier-cell.ring.active { box-shadow: inset 0 -2px 0 var(--active-line); }
-.hier-cell.ring.ready { box-shadow: inset 0 -2px 0 var(--ready-line); }
-.hier-cell.ring.blocked { box-shadow: inset 0 -2px 0 var(--bad); }
+.hier-cell.phase.done { box-shadow: inset 0 -2px 0 var(--done-line); }
+.hier-cell.phase.verified { box-shadow: inset 0 -2px 0 var(--verified-line); }
+.hier-cell.phase.verifying { box-shadow: inset 0 -2px 0 var(--verify-line); }
+.hier-cell.phase.active { box-shadow: inset 0 -2px 0 var(--active-line); }
+.hier-cell.phase.ready { box-shadow: inset 0 -2px 0 var(--ready-line); }
+.hier-cell.phase.blocked { box-shadow: inset 0 -2px 0 var(--bad); }
 
-.hier-cell.ring.done:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--done-line); }
-.hier-cell.ring.verified:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--verified-line); }
-.hier-cell.ring.verifying:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--verify-line); }
-.hier-cell.ring.active:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--active-line); }
-.hier-cell.ring.ready:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--ready-line); }
-.hier-cell.ring.blocked:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-ring), inset 0 -2px 0 var(--bad); }
+.hier-cell.phase.done:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--done-line); }
+.hier-cell.phase.verified:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--verified-line); }
+.hier-cell.phase.verifying:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--verify-line); }
+.hier-cell.phase.active:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--active-line); }
+.hier-cell.phase.ready:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--ready-line); }
+.hier-cell.phase.blocked:not(:last-child) { box-shadow: inset -1.5px 0 0 var(--strip-div-phase), inset 0 -2px 0 var(--bad); }
 
-.hier-cell.ring.active-filter {
+.hier-cell.phase.active-filter {
   outline: 2.5px solid var(--lit-up); outline-offset: -2.5px; z-index: 3;
 }
 .hier-cell.goal.selected {
@@ -151,7 +151,7 @@ h2 { font-size: 14.5px; font-weight: 700; margin: 0 0 6px; }
 .hier-summary b { color: var(--text); font-weight: 800; }
 
 .filter-status { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.active-ring-pill {
+.active-phase-pill {
   font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
   background: var(--verify-bg); color: var(--verify-fg); border: 1.5px solid var(--lit-up);
 }
@@ -201,46 +201,46 @@ main:active { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 
-/* Ring / phase layer bands — large, bold, high-contrast headers legible at Fit-All */
-.ring-band { stroke: var(--line); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.ring-band.even { fill: var(--band-even); }
-.ring-band.odd { fill: var(--band-odd); }
-.ring-band.has-live { fill: var(--band-live); stroke: var(--verify-line); stroke-opacity: 0.7; }
-.ring-band.all-done { fill: var(--band-done); stroke: var(--done-line); stroke-opacity: 0.7; }
+/* Phase layer bands — large, bold, high-contrast headers legible at Fit-All */
+.phase-band { stroke: var(--line); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.phase-band.even { fill: var(--band-even); }
+.phase-band.odd { fill: var(--band-odd); }
+.phase-band.has-live { fill: var(--band-live); stroke: var(--verify-line); stroke-opacity: 0.7; }
+.phase-band.all-done { fill: var(--band-done); stroke: var(--done-line); stroke-opacity: 0.7; }
 
-.ring-band-hdr { stroke: none; }
-.ring-band-hdr.even { fill: var(--band-hdr-even); }
-.ring-band-hdr.odd { fill: var(--band-hdr-odd); }
-.ring-band-hdr.has-live { fill: var(--band-hdr-live); }
-.ring-band-hdr.all-done { fill: var(--band-hdr-done); }
+.phase-band-hdr { stroke: none; }
+.phase-band-hdr.even { fill: var(--band-hdr-even); }
+.phase-band-hdr.odd { fill: var(--band-hdr-odd); }
+.phase-band-hdr.has-live { fill: var(--band-hdr-live); }
+.phase-band-hdr.all-done { fill: var(--band-hdr-done); }
 
-.ring-band-sep { stroke: var(--line); stroke-width: 1.5; stroke-opacity: 0.85; vector-effect: non-scaling-stroke; }
-.ring-band-sep.has-live { stroke: var(--verify-line); stroke-opacity: 0.55; }
-.ring-band-sep.all-done { stroke: var(--done-line); stroke-opacity: 0.55; }
+.phase-band-sep { stroke: var(--line); stroke-width: 1.5; stroke-opacity: 0.85; vector-effect: non-scaling-stroke; }
+.phase-band-sep.has-live { stroke: var(--verify-line); stroke-opacity: 0.55; }
+.phase-band-sep.all-done { stroke: var(--done-line); stroke-opacity: 0.55; }
 
-.ring-badge-bg { fill: var(--band-badge); }
-.ring-badge-bg.has-live { fill: var(--verify-line); }
-.ring-badge-bg.all-done { fill: var(--done-line); }
-.ring-badge-text {
+.phase-badge-bg { fill: var(--band-badge); }
+.phase-badge-bg.has-live { fill: var(--verify-line); }
+.phase-badge-bg.all-done { fill: var(--done-line); }
+.phase-badge-text {
   fill: var(--band-badge-fg);
   font: 800 30px ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: -0.02em;
 }
-.ring-badge-text.on-accent { fill: #ffffff; }
-.ring-band-title {
+.phase-badge-text.on-accent { fill: #ffffff; }
+.phase-band-title {
   fill: var(--text);
   font: 800 32px system-ui, -apple-system, "Segoe UI", sans-serif;
   letter-spacing: -0.015em;
 }
-.ring-band-title.compact { font-size: 24px; }
-.ring-band-meta {
+.phase-band-title.compact { font-size: 24px; }
+.phase-band-meta {
   fill: var(--dim);
   font: 700 24px system-ui, -apple-system, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.ring-band-meta.compact { font-size: 16.5px; }
-.ring-band-meta.has-live { fill: var(--verify-fg); }
-.ring-band-meta.all-done { fill: var(--done-fg); }
+.phase-band-meta.compact { font-size: 16.5px; }
+.phase-band-meta.has-live { fill: var(--verify-fg); }
+.phase-band-meta.all-done { fill: var(--done-fg); }
 
 .arrow-fill.default { fill: var(--edge); }
 .arrow-fill.met { fill: var(--edge-met); }
@@ -452,7 +452,7 @@ section { padding: 12px 14px; overflow-y: auto; }
   font: 700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
   padding: 2px 8px; border-radius: 6px; background: var(--bg);
 }
-.ring-tag { font-size: 11.5px; color: var(--dim); font-weight: 600; }
+.phase-tag { font-size: 11.5px; color: var(--dim); font-weight: 600; }
 .detail-title { margin: 0 0 6px; font-size: 13px; line-height: 1.38; }
 .detail-group { margin-top: 7px; }
 .detail-completion-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
