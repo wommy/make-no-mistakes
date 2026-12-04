@@ -1,0 +1,15 @@
+{
+  "name": "mnm-domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Effect-TS native domain model for make-no-mistakes (dogfooded)",
+  "scripts": {
+    "self-host": "bun src/self-host.ts",
+    "commands": "bun src/commands.ts",
+    "project": "bun src/self-host.ts"
+  },
+  "dependencies": {
+    "effect": "^3.12.0"
+  }
+}
