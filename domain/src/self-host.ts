@@ -9,7 +9,7 @@
 
 import { writeFileSync, mkdirSync } from "node:fs"
 import { transitionWave } from "./machines/wave.ts"
-import { startVerification, nextSagaCommand } from "./sagas/Verification.saga.ts"
+import { startVerification, nextSagaCommand, waveFromStatuses } from "./sagas/Verification.saga.ts"
 import { checkAll } from "./invariants.ts"
 import { evolveItem, type ItemCommand, type ItemStatus, type Rejection } from "./Item.protocol.ts"
 import { decideWithInvariants } from "./decide.ts"
@@ -335,23 +335,17 @@ const inv = checkAll(state.goals as any)
 const levels = computeLevels(state.goals)
 const remaining = [...state.goals.values()].filter((g) => g.status._tag !== "Done").map((g) => g.id)
 
-let wave: any = { _tag: "Planned" }
-if (remaining.length) {
-  wave = transitionWave(wave, { _tag: "StartCollecting", items: remaining })
-  wave = transitionWave(wave, { _tag: "AllVerified" })
-  wave = transitionWave(wave, { _tag: "Prepare" })
-} else {
-  wave = { _tag: "Merged", items: [...state.goals.keys()], sealedAt: new Date().toISOString() }
-}
+const snaps = [...state.goals.values()].map((g) => ({ id: g.id, status: g.status._tag }))
+const wave = waveFromStatuses(snaps, transitionWave)
 
-const saga = startVerification(remaining.slice(0, 2))
+const saga = startVerification(snaps)
 const sagaSteps: any[] = []
 let s = saga
-for (let i = 0; i < 8; i++) {
+for (let i = 0; i < 16; i++) {
   const { step, next } = nextSagaCommand(s)
   sagaSteps.push(step)
   s = next
-  if (step._tag === "Done") break
+  if (step._tag === "Done" || step._tag === "MergeWave") break
 }
 
 const plan = {
