@@ -72,7 +72,7 @@
   "seals": [
     {
       "item": "R0-01",
-      "notes": "R0-01 sealed by domain"
+      "notes": "Invariants sealed"
     },
     {
       "item": "R3-01",
@@ -89,8 +89,8 @@
       "error": "IllegalTransition:Planned"
     },
     {
-      "cmd": "Seal",
-      "error": "IllegalTransition:Verifying"
+      "cmd": "AuditPass",
+      "error": "FlakyOrIncompleteVerification:tests 17/18, coverage 94%, scaling 11x, deterministic=false"
     }
   ],
   "invariants": [
@@ -114,7 +114,7 @@
       "R3-01",
       "R5-01"
     ],
-    "sealedAt": "2026-12-01T06:13:59.876Z"
+    "sealedAt": "2026-12-04T18:37:05.102Z"
   },
   "sagaSteps": [
     {
@@ -122,8 +122,6 @@
     }
   ],
   "applied": [
-    "AuditPass:R0-01",
-    "Seal:R0-01",
     "BecomeReady:R3-01",
     "Claim:R3-01",
     "SubmitForAudit:R3-01",

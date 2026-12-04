@@ -109,8 +109,9 @@ function handle(state: State, cmd: any): { state: State; error: string | null } 
       const g = state.goals.get(cmd.item)
       if (!g) return { state, error: `MissingItem:${cmd.item}` }
       const result = decideItem(g.status, cmd as ItemCommand)
-      if (result._tag === "IllegalTransition" || result._tag === "MissingItem") {
-        return { state, error: `${result._tag}:${(result as Rejection & { from?: string }).from ?? ""}` }
+      if (result._tag === "IllegalTransition" || result._tag === "MissingItem" || result._tag === "FlakyOrIncompleteVerification") {
+        const reason = (result as any).reason ?? (result as any).from ?? ""
+        return { state, error: `${result._tag}:${reason}` }
       }
       return { state: evolve(state, { ...result, item: cmd.item }), error: null }
     }
@@ -168,20 +169,45 @@ for (const cmd of seed) {
   if (r.error) rejected.push({ cmd: cmd._tag, error: r.error })
 }
 
-// Attempt the impossible jump — there is no command for it.
-// The closest is Seal from Planned, which decide rejects.
+// Attempt the impossible jump — Seal from Planned.
 const impossible = handle(state, { _tag: "Seal", item: "R0-01", notes: "illegal" })
 if (impossible.error) rejected.push({ cmd: "Seal", error: impossible.error })
 
-// Legal path for R0-01
+// Legal path for R0-01 with perfect deterministic verification
 const legal = [
   { _tag: "BecomeReady", item: "R0-01" },
   { _tag: "Claim", item: "R0-01", worker: "agent" },
   { _tag: "SubmitForAudit", item: "R0-01", auditor: "auditor" },
-  { _tag: "AuditPass", item: "R0-01" },
-  { _tag: "Seal", item: "R0-01", notes: "Invariants sealed" },
 ]
 for (const cmd of legal) {
+  const r = handle(state, cmd)
+  state = r.state
+  if (r.error) rejected.push({ cmd: cmd._tag, error: r.error })
+}
+// Now in Verifying — flaky must be rejected
+const flaky = handle(state, {
+  _tag: "AuditPass",
+  item: "R0-01",
+  testsPassed: 17,
+  testsTotal: 18,
+  coverage: 94,
+  scalingFactor: 11,
+  deterministic: false,
+})
+if (flaky.error) rejected.push({ cmd: "AuditPass", error: flaky.error })
+const finish = [
+  {
+    _tag: "AuditPass",
+    item: "R0-01",
+    testsPassed: 18,
+    testsTotal: 18,
+    coverage: 98.2,
+    scalingFactor: 7.4,
+    deterministic: true,
+  },
+  { _tag: "Seal", item: "R0-01", notes: "Invariants sealed" },
+]
+for (const cmd of finish) {
   const r = handle(state, cmd)
   state = r.state
   if (r.error) rejected.push({ cmd: cmd._tag, error: r.error })
