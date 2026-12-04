@@ -19,17 +19,10 @@ export type ActorId = Schema.Schema.Type<typeof ActorId>
 export const Size = Schema.Literal("S", "M", "L")
 export type Size = Schema.Schema.Type<typeof Size>
 
-export const Status = Schema.TaggedUnion({
-  Planned: {},
-  Ready: {},
-  Active: { worker: ActorId },
-  Verifying: { auditor: ActorId },
-  Verified: {},
-  Done: { sealedAt: Schema.Date },
-  Blocked: { reason: Schema.String },
-  Deferred: {},
-})
-export type Status = Schema.Schema.Type<typeof Status>
+// Canonical status is the protocol's ItemStatus.
+// The old Schema.TaggedUnion is retired so there is one source of truth.
+import type { ItemStatus } from "./Item.protocol.ts"
+export type Status = ItemStatus
 
 export const RingDefined = Schema.TaggedStruct("RingDefined", { id: RingId, title: Schema.String })
 export const GoalAdded = Schema.TaggedStruct("GoalAdded", {
@@ -55,7 +48,7 @@ export const ItemSealed = Schema.TaggedStruct("ItemSealed", {
 export const DomainEvent = Schema.Union(
   RingDefined, GoalAdded, ModuleAdded,
   GoalDependencyDeclared, ModuleDependencyDeclared,
-  StatusTransitioned, ItemSealed,
+  // StatusTransitioned and ItemSealed removed — status changes are protocol events only
 )
 export type DomainEvent = Schema.Schema.Type<typeof DomainEvent>
 
@@ -135,33 +128,7 @@ export const evolve = (state: PlanState, event: DomainEvent): PlanState => {
         }),
       }
     }
-    case "StatusTransitioned": {
-      if (HashMap.has(next.goals, event.item as GoalId)) {
-        const g = HashMap.get(next.goals, event.item as GoalId)
-        if (Option.isSome(g)) {
-          return { ...next, goals: HashMap.set(next.goals, event.item as GoalId, { ...g.value, status: event.to }) }
-        }
-      }
-      // module status (simplified lookup)
-      for (const [k, m] of HashMap.toEntries(next.modules)) {
-        if (m.id === event.item) {
-          return { ...next, modules: HashMap.set(next.modules, k, { ...m, status: event.to }) }
-        }
-      }
-      return next
-    }
-    case "ItemSealed": {
-      const g = HashMap.get(next.goals, event.item)
-      if (Option.isSome(g)) {
-        return {
-          ...next,
-          goals: HashMap.set(next.goals, event.item, {
-            ...g.value, status: { _tag: "Done", sealedAt: new Date() },
-          }),
-        }
-      }
-      return next
-    }
+    // StatusTransitioned / ItemSealed removed — use protocol events
     default: return next
   }
 }
