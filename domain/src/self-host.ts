@@ -11,7 +11,8 @@ import { writeFileSync, mkdirSync } from "node:fs"
 import { transitionWave } from "./machines/wave.ts"
 import { startVerification, nextSagaCommand } from "./sagas/Verification.saga.ts"
 import { checkAll } from "./invariants.ts"
-import { decideItem, evolveItem, type ItemCommand, type ItemStatus, type Rejection } from "./Item.protocol.ts"
+import { evolveItem, type ItemCommand, type ItemStatus, type Rejection } from "./Item.protocol.ts"
+import { decideWithInvariants } from "./decide.ts"
 
 function computeLevels(goals: Map<string, { needs: string[] }>): Map<string, number> {
   const levels = new Map<string, number>()
@@ -108,9 +109,10 @@ function handle(state: State, cmd: any): { state: State; error: string | null } 
     case "Seal": {
       const g = state.goals.get(cmd.item)
       if (!g) return { state, error: `MissingItem:${cmd.item}` }
-      const result = decideItem(g.status, cmd as ItemCommand)
-      if (result._tag === "IllegalTransition" || result._tag === "MissingItem" || result._tag === "FlakyOrIncompleteVerification") {
-        const reason = (result as any).reason ?? (result as any).from ?? ""
+      const goalsView = new Map([...state.goals.entries()].map(([id, g]) => [id, { id, needs: g.needs, files: g.files, status: g.status }]))
+      const result = decideWithInvariants(goalsView, cmd.item, cmd as ItemCommand)
+      if (result._tag === "IllegalTransition" || result._tag === "MissingItem" || result._tag === "FlakyOrIncompleteVerification" || result._tag === "InvariantViolated") {
+        const reason = (result as any).reason ?? (result as any).from ?? (result as any).name ?? ""
         return { state, error: `${result._tag}:${reason}` }
       }
       return { state: evolve(state, { ...result, item: cmd.item }), error: null }

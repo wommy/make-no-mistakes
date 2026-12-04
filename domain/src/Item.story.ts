@@ -101,11 +101,28 @@ function check(name: string, cond: boolean, detail: string) {
   check("Claim from Planned rejected", r._tag === "IllegalTransition", `got ${r._tag}`)
 }
 
-const failed = results.filter((r) => !r.passed)
+
+import { decideWithInvariants } from "./decide.ts"
+
+// Story: Done depending on non-Done is refused by decide
+{
+  const goals = new Map([
+    ["R0-01", { id: "R0-01", needs: [], files: ["a.ts"], status: { _tag: "Planned" as const } }],
+    ["R1-01", { id: "R1-01", needs: ["R0-01"], files: ["b.ts"], status: { _tag: "Verified" as const, testsPassed: 18, testsTotal: 18, coverage: 98, scalingFactor: 7, deterministic: true } }],
+  ])
+  const r = decideWithInvariants(goals, "R1-01", { _tag: "Seal", item: "R1-01", notes: "too soon" })
+  check(
+    "Seal that would make Done depend on non-Done is rejected",
+    r._tag === "InvariantViolated",
+    `got ${r._tag}`,
+  )
+}
+
 console.log("--- Item stories ---")
 for (const r of results) {
   console.log(r.passed ? "PASS" : "FAIL", r.name, r.detail)
 }
+const failed = results.filter((r) => !r.passed)
 if (failed.length) {
   console.error(`${failed.length} story failures`)
   process.exit(1)
