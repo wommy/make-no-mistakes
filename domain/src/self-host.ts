@@ -45,13 +45,24 @@ interface Goal {
   status: ItemStatus
 }
 
+interface Module {
+  parent: string
+  id: string
+  title: string
+  files: string[]
+  needs: string[]
+  status: ItemStatus
+}
+
 interface State {
   rings: Map<string, string>
   goals: Map<string, Goal>
+  modules: Map<string, Module>
   events: any[]
 }
 
-const empty: State = { rings: new Map(), goals: new Map(), events: [] }
+const moduleKey = (parent: string, id: string) => `${parent}:${id}`
+const empty: State = { rings: new Map(), goals: new Map(), modules: new Map(), events: [] }
 
 function evolve(state: State, event: any): State {
   const next: State = { ...state, events: [...state.events, event] }
@@ -71,15 +82,40 @@ function evolve(state: State, event: any): State {
       next.goals = new Map(next.goals).set(event.from, { ...g, needs: [...g.needs, event.to] })
       return next
     }
+    case "ModuleAdded": {
+      const key = moduleKey(event.parent, event.id)
+      next.modules = new Map(next.modules).set(key, {
+        parent: event.parent, id: event.id, title: event.title,
+        files: event.files ?? [], needs: [], status: { _tag: "Planned" },
+      })
+      return next
+    }
+    case "ModuleDependencyDeclared": {
+      const key = moduleKey(event.parent, event.from)
+      const m = next.modules.get(key)
+      if (!m) return next
+      next.modules = new Map(next.modules).set(key, { ...m, needs: [...m.needs, event.to] })
+      return next
+    }
     case "BecameReady":
     case "Claimed":
     case "SubmittedForAudit":
     case "AuditPassed":
     case "Sealed": {
       const g = next.goals.get(event.item)
-      if (!g) return next
-      const status = evolveItem(g.status, event)
-      next.goals = new Map(next.goals).set(event.item, { ...g, status })
+      if (g) {
+        const status = evolveItem(g.status, event)
+        next.goals = new Map(next.goals).set(event.item, { ...g, status })
+        return next
+      }
+      // item may be a module key "parent:id" or a bare module id under a known parent
+      for (const [key, m] of next.modules) {
+        if (key === event.item || m.id === event.item) {
+          const status = evolveItem(m.status, event)
+          next.modules = new Map(next.modules).set(key, { ...m, status })
+          return next
+        }
+      }
       return next
     }
     default:
@@ -103,14 +139,34 @@ function handle(state: State, cmd: any): { state: State; error: string | null } 
       if (cmd.from === cmd.to) return { state, error: "self-loop" }
       return { state: evolve(state, { _tag: "GoalDependencyDeclared", from: cmd.from, to: cmd.to }), error: null }
     }
+    case "AddModule":
+      return {
+        state: evolve(state, {
+          _tag: "ModuleAdded", parent: cmd.parent, id: cmd.id,
+          title: cmd.title, files: cmd.files,
+        }),
+        error: null,
+      }
+    case "DeclareModuleDependency": {
+      if (cmd.from === cmd.to) return { state, error: "self-loop" }
+      return {
+        state: evolve(state, {
+          _tag: "ModuleDependencyDeclared", parent: cmd.parent, from: cmd.from, to: cmd.to,
+        }),
+        error: null,
+      }
+    }
     case "BecomeReady":
     case "Claim":
     case "SubmitForAudit":
     case "AuditPass":
     case "Seal": {
-      const g = state.goals.get(cmd.item)
+      const g = state.goals.get(cmd.item) ?? state.modules.get(cmd.item)
       if (!g) return { state, error: `MissingItem:${cmd.item}` }
-      const goalsView = new Map([...state.goals.entries()].map(([id, g]) => [id, { id, needs: g.needs, files: g.files, status: g.status }]))
+      const goalsView = new Map([...state.goals.entries()].map(([id, gg]) => [id, { id, needs: gg.needs, files: gg.files, status: gg.status }]))
+      for (const [key, m] of state.modules) {
+        goalsView.set(key, { id: key, needs: m.needs.map((n) => moduleKey(m.parent, n)), files: m.files, status: m.status })
+      }
       const result = decideWithInvariants(goalsView, cmd.item, cmd as ItemCommand)
       if (result._tag === "IllegalTransition" || result._tag === "MissingItem" || result._tag === "FlakyOrIncompleteVerification" || result._tag === "InvariantViolated") {
         const reason = (result as any).reason ?? (result as any).from ?? (result as any).name ?? ""
@@ -128,6 +184,13 @@ function handle(state: State, cmd: any): { state: State; error: string | null } 
 
 function depsDone(state: State, g: Goal): boolean {
   return g.needs.every((n) => state.goals.get(n)?.status._tag === "Done")
+}
+
+function moduleDepsDone(state: State, m: Module): boolean {
+  return m.needs.every((n) => {
+    const dep = state.modules.get(moduleKey(m.parent, n))
+    return dep?.status._tag === "Done"
+  })
 }
 
 function nextCommands(state: State): any[] {
@@ -153,6 +216,22 @@ function nextCommands(state: State): any[] {
       cmds.push({ _tag: "Seal", item: g.id, notes: `${g.id} sealed by domain` })
     }
   }
+  for (const [key, m] of state.modules) {
+    if (m.status._tag === "Planned" && moduleDepsDone(state, m)) {
+      cmds.push({ _tag: "BecomeReady", item: key })
+    } else if (m.status._tag === "Ready") {
+      cmds.push({ _tag: "Claim", item: key, worker: "domain" })
+    } else if (m.status._tag === "Active") {
+      cmds.push({ _tag: "SubmitForAudit", item: key, auditor: "domain" })
+    } else if (m.status._tag === "Verifying") {
+      cmds.push({
+        _tag: "AuditPass", item: key,
+        testsPassed: 18, testsTotal: 18, coverage: 98.2, scalingFactor: 7.4, deterministic: true,
+      })
+    } else if (m.status._tag === "Verified") {
+      cmds.push({ _tag: "Seal", item: key, notes: `${key} sealed by domain` })
+    }
+  }
   return cmds
 }
 
@@ -164,7 +243,7 @@ const seed = [
   { _tag: "DefineRing", id: "R4", title: "Modules" },
   { _tag: "DefineRing", id: "R5", title: "Self-host" },
   { _tag: "DefineRing", id: "R6", title: "Saga" },
-  { _tag: "AddGoal", id: "R0-01", ring: "R0", title: "Protocol and schemas", size: "S", hard: false, files: ["src/Item.protocol.ts"] },
+  { _tag: "AddGoal", id: "R0-01", ring: "R0", title: "Protocol and schemas", size: "S", hard: false, files: ["src/Item.protocol.ts#aggregate"] },
   { _tag: "AddGoal", id: "R1-01", ring: "R1", title: "Views fold events", size: "M", hard: false, files: ["src/views/"] },
   { _tag: "AddGoal", id: "R1-02", ring: "R1", title: "JSON projection", size: "M", hard: false, files: ["src/projections/PlanJson.projection.ts"] },
   { _tag: "AddGoal", id: "R2-01", ring: "R2", title: "Shared legal edges", size: "M", hard: true, files: ["src/machines/legal.ts"] },
@@ -179,6 +258,11 @@ const seed = [
   { _tag: "DeclareGoalDependency", from: "R4-01", to: "R3-01" },
   { _tag: "DeclareGoalDependency", from: "R5-01", to: "R3-01" },
   { _tag: "DeclareGoalDependency", from: "R6-01", to: "R2-01" },
+  { _tag: "AddModule", parent: "R0-01", id: "M-01", title: "decideItem", files: ["src/Item.protocol.ts#decide"] },
+  { _tag: "AddModule", parent: "R0-01", id: "M-02", title: "evolveItem", files: ["src/Item.protocol.ts"] },
+  { _tag: "AddModule", parent: "R0-01", id: "M-03", title: "decideWithInvariants", files: ["src/decide.ts#wrap"] },
+  { _tag: "DeclareModuleDependency", parent: "R0-01", from: "M-03", to: "M-01" },
+  { _tag: "DeclareModuleDependency", parent: "R0-01", from: "M-02", to: "M-01" },
 ]
 
 let state = empty
@@ -282,7 +366,10 @@ const plan = {
       needs: g.needs, files: g.files, status: { tag: g.status._tag },
     }))
     .sort((a, b) => a.level - b.level || a.id.localeCompare(b.id)),
-  modules: [],
+  modules: [...state.modules.values()].map((m) => ({
+      parent: m.parent, id: m.id, title: m.title, needs: m.needs, files: m.files,
+      status: { tag: m.status._tag },
+    })),
   ready: [...state.goals.values()].filter((g) => g.status._tag === "Ready").map((g) => g.id),
   seals: state.events.filter((e) => e._tag === "Sealed").map((e) => ({ item: e.item, notes: e.notes })),
   rejected,
