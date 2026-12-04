@@ -1,8 +1,8 @@
 /**
  * Item.machine.ts — xstate-effect beta v6 (setupEffect + schemas).
- * Legal transitions only; illegal jumps are unrepresentable at the machine level.
- * Flaky verification cannot reach Verified/Done.
+ * Edges match machines/legal.ts. The machine and the protocol share that table.
  */
+
 
 import { Schema } from "effect"
 import { setupEffect } from "@xstate/effect"
