@@ -615,7 +615,9 @@ First-Invocation Onboarding and Section 4.5):
 ## 6. Running and Validating the Live Visualizer
 
 The live DAG viewer is a self-contained native Rust binary (zero Node.js
-runtime, minimal memory footprint, embedded browser assets).
+runtime, minimal memory footprint). When `web/` is present alongside the
+binary, JS/HTML/CSS edits are watched and live-reloaded into open browsers
+without rebuilding Rust (falling back to compiled-in assets if moved standalone).
 
 ### Build once (done automatically by `./install.sh`)
 
@@ -642,6 +644,7 @@ setsid -f <skill-dir>/target/release/make-no-mistakes \
 CLI options (all optional; env vars shown in parentheses):
 - `--plan <path>` (`DAG_PLAN`): Markdown plan file to watch and render.
 - `--repo <path>` (`DAG_REPO`): Optional git checkout for the live `HEAD / origin` badge.
+- `--web <dir>` (`DAG_WEB`): Optional JS/HTML/CSS assets directory to watch and hot-reload (auto-detects `<repo>/web`, falling back to compiled-in assets).
 - `--port <num>` (`PORT`): Listen port (default `4317`).
 - `--host <addr>` (`HOST`): Bind address (default `127.0.0.1`).
 - `--title <text>` (`DAG_TITLE`): Header title override (defaults to the `# H1` heading of `plan_dag.md`).

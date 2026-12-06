@@ -19,14 +19,158 @@ use crate::layout::{compute_default_layout, now_ms, Graph, Layout, Layouts};
 use crate::markdown::escape_html;
 use crate::plan::{build_plan_state, GraphSummary, ViewNode};
 
-const STYLE_CSS: &str = include_str!("../web/style.css");
-const CLIENT_JS: &str = include_str!("../web/client.js");
-const VIEWPORT_JS: &str = include_str!("../web/viewport.js");
+const FALLBACK_INDEX_HTML: &str = include_str!("../web/index.html");
+const FALLBACK_STYLE_CSS: &str = include_str!("../web/style.css");
+const FALLBACK_CLIENT_JS: &str = include_str!("../web/client.js");
+const FALLBACK_VIEWPORT_JS: &str = include_str!("../web/viewport.js");
 
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const DEBOUNCE_MS: u64 = 200;
 const POLL_INTERVAL_MS: u64 = 2000;
 const PING_INTERVAL_MS: u64 = 25_000;
+
+fn is_web_asset_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || !name.bytes().all(|b| b.is_ascii_graphic())
+    {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".js") || lower.ends_with(".css") || lower.ends_with(".html")
+}
+
+fn asset_content_type(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else if lower.ends_with(".js") {
+        "text/javascript; charset=utf-8"
+    } else {
+        "text/html; charset=utf-8"
+    }
+}
+
+fn fallback_asset(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "index.html" => Some(FALLBACK_INDEX_HTML.as_bytes()),
+        "style.css" => Some(FALLBACK_STYLE_CSS.as_bytes()),
+        "client.js" => Some(FALLBACK_CLIENT_JS.as_bytes()),
+        "viewport.js" => Some(FALLBACK_VIEWPORT_JS.as_bytes()),
+        _ => None,
+    }
+}
+
+struct CachedAsset {
+    sig: (u128, u64),
+    bytes: Vec<u8>,
+}
+
+struct WebAssets {
+    dir: Option<PathBuf>,
+    cache: Mutex<HashMap<String, CachedAsset>>,
+}
+
+impl WebAssets {
+    fn new(dir: Option<PathBuf>) -> Arc<Self> {
+        let assets = Arc::new(Self {
+            dir,
+            cache: Mutex::new(HashMap::new()),
+        });
+        assets.reload_all();
+        assets
+    }
+
+    fn load(&self, name: &str) -> Option<Vec<u8>> {
+        if !is_web_asset_name(name) {
+            return None;
+        }
+        if let Some(ref dir) = self.dir {
+            let path = dir.join(name);
+            if let Some(sig) = file_sig(&path) {
+                {
+                    let cache = self.cache.lock().unwrap();
+                    if let Some(entry) = cache.get(name) {
+                        if entry.sig == sig {
+                            return Some(entry.bytes.clone());
+                        }
+                    }
+                }
+                if let Ok(bytes) = fs::read(&path) {
+                    let mut cache = self.cache.lock().unwrap();
+                    cache.insert(
+                        name.to_string(),
+                        CachedAsset {
+                            sig,
+                            bytes: bytes.clone(),
+                        },
+                    );
+                    return Some(bytes);
+                }
+                // Transient read failure during atomic save: serve last good cached copy if present.
+                let cache = self.cache.lock().unwrap();
+                if let Some(entry) = cache.get(name) {
+                    return Some(entry.bytes.clone());
+                }
+            } else {
+                // File removed from disk: drop stale cache entry before falling back.
+                self.cache.lock().unwrap().remove(name);
+            }
+        }
+        fallback_asset(name).map(|b| b.to_vec())
+    }
+
+    fn reload_all(&self) {
+        let Some(ref dir) = self.dir else {
+            return;
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut present = Vec::new();
+        for entry in entries.flatten() {
+            let Some(name) = entry.file_name().to_str().map(String::from) else {
+                continue;
+            };
+            if !is_web_asset_name(&name) {
+                continue;
+            }
+            let path = entry.path();
+            if let (Some(sig), Ok(bytes)) = (file_sig(&path), fs::read(&path)) {
+                present.push((name, sig, bytes));
+            }
+        }
+        let mut cache = self.cache.lock().unwrap();
+        let names: std::collections::HashSet<&str> =
+            present.iter().map(|(n, _, _)| n.as_str()).collect();
+        cache.retain(|k, _| names.contains(k.as_str()));
+        for (name, sig, bytes) in present {
+            cache.insert(name, CachedAsset { sig, bytes });
+        }
+    }
+
+    fn dir_signature(&self) -> Option<Vec<(String, u128, u64)>> {
+        let dir = self.dir.as_ref()?;
+        let entries = fs::read_dir(dir).ok()?;
+        let mut sigs = Vec::new();
+        for entry in entries.flatten() {
+            let Some(name) = entry.file_name().to_str().map(String::from) else {
+                continue;
+            };
+            if !is_web_asset_name(&name) {
+                continue;
+            }
+            if let Some((mtime, len)) = file_sig(&entry.path()) {
+                sigs.push((name, mtime, len));
+            }
+        }
+        sigs.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(sigs)
+    }
+}
 
 #[derive(Serialize)]
 struct MachineInfo {
@@ -62,7 +206,8 @@ struct SseHub {
 }
 
 struct SseSignal {
-    dirty_since: Option<Instant>,
+    plan_dirty_since: Option<Instant>,
+    assets_dirty_since: Option<Instant>,
     shutdown: bool,
 }
 
@@ -72,7 +217,8 @@ impl SseHub {
             clients: Mutex::new(Vec::new()),
             signal: (
                 Mutex::new(SseSignal {
-                    dirty_since: None,
+                    plan_dirty_since: None,
+                    assets_dirty_since: None,
                     shutdown: false,
                 }),
                 Condvar::new(),
@@ -88,7 +234,14 @@ impl SseHub {
     fn notify_changed(&self) {
         let (lock, cv) = &self.signal;
         let mut g = lock.lock().unwrap();
-        g.dirty_since = Some(Instant::now());
+        g.plan_dirty_since = Some(Instant::now());
+        cv.notify_all();
+    }
+
+    fn notify_assets_changed(&self) {
+        let (lock, cv) = &self.signal;
+        let mut g = lock.lock().unwrap();
+        g.assets_dirty_since = Some(Instant::now());
         cv.notify_all();
     }
 
@@ -118,6 +271,7 @@ impl SseHub {
 
 struct SharedState {
     config: ServerConfig,
+    assets: Arc<WebAssets>,
     layouts: Layouts,
     sse: Arc<SseHub>,
 }
@@ -141,6 +295,7 @@ impl AppServer {
             .map_err(|e| format!("local_addr failed: {e}"))?;
 
         let sse = SseHub::new();
+        let assets = WebAssets::new(config.web_dir.clone());
 
         let saved: BTreeMap<String, Layout> = fs::read_to_string(&config.cache_path)
             .ok()
@@ -194,19 +349,27 @@ impl AppServer {
             }
         }
 
+        if let Some(ref web_dir) = config.web_dir {
+            if let Some(w) = watch_web_dir(web_dir, Arc::clone(&sse)) {
+                watchers.push(w);
+            }
+        }
+
         let shared = Arc::new(SharedState {
             config: config.clone(),
+            assets: Arc::clone(&assets),
             layouts,
             sse: Arc::clone(&sse),
         });
         let shutdown_flag = Arc::new(AtomicBool::new(false));
 
-        // Background debounce + 2s mtime fallback + 25s SSE ping thread.
+        // Background debounce + 2s mtime fallback (plan + web assets) + 25s SSE ping thread.
         let ticker_sse = Arc::clone(&sse);
         let ticker_plan = config.plan_path.clone();
+        let ticker_assets = Arc::clone(&assets);
         let ticker_thread = thread::Builder::new()
             .name("mnm-ticker".into())
-            .spawn(move || run_ticker(ticker_sse, ticker_plan))
+            .spawn(move || run_ticker(ticker_sse, ticker_plan, ticker_assets))
             .map_err(|e| format!("failed to spawn ticker thread: {e}"))?;
 
         let accept_shared = Arc::clone(&shared);
@@ -293,7 +456,27 @@ fn watch_dir(dir: &Path, names: Vec<String>, sse: Arc<SseHub>) -> Option<Recomme
     Some(watcher)
 }
 
-fn plan_sig(path: &Path) -> Option<(u128, u64)> {
+fn watch_web_dir(dir: &Path, sse: Arc<SseHub>) -> Option<RecommendedWatcher> {
+    if !dir.exists() {
+        return None;
+    }
+    let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
+        let Ok(ev) = res else { return };
+        let matched = ev.paths.iter().any(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(is_web_asset_name)
+        });
+        if matched {
+            sse.notify_assets_changed();
+        }
+    })
+    .ok()?;
+    watcher.watch(dir, RecursiveMode::NonRecursive).ok()?;
+    Some(watcher)
+}
+
+fn file_sig(path: &Path) -> Option<(u128, u64)> {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta
         .modified()
@@ -304,8 +487,9 @@ fn plan_sig(path: &Path) -> Option<(u128, u64)> {
     Some((mtime, meta.len()))
 }
 
-fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf) {
-    let mut last_sig = plan_sig(&plan_path);
+fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf, assets: Arc<WebAssets>) {
+    let mut last_plan_sig = file_sig(&plan_path);
+    let mut last_web_sig = assets.dir_signature();
     let mut last_poll = Instant::now();
     let mut last_ping = Instant::now();
     let debounce = Duration::from_millis(DEBOUNCE_MS);
@@ -313,51 +497,52 @@ fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf) {
     let ping_interval = Duration::from_millis(PING_INTERVAL_MS);
 
     loop {
-        let (should_emit, shutdown) = {
+        let (emit_plan, emit_assets, shutdown) = {
             let (lock, cv) = &sse.signal;
             let mut g = lock.lock().unwrap();
             if g.shutdown {
                 return;
             }
-            let now = Instant::now();
-            let next_poll = poll_interval.saturating_sub(now.saturating_duration_since(last_poll));
-            let next_ping = ping_interval.saturating_sub(now.saturating_duration_since(last_ping));
-            let mut wait_dur = next_poll.min(next_ping);
-            if let Some(dirty_at) = g.dirty_since {
-                let rem = debounce.saturating_sub(now.saturating_duration_since(dirty_at));
-                if rem.is_zero() {
-                    g.dirty_since = None;
-                    (true, false)
-                } else {
-                    wait_dur = wait_dur.min(rem);
-                    let (ng, _) = cv.wait_timeout(g, wait_dur).unwrap();
-                    let now2 = Instant::now();
-                    let mut ng = ng;
-                    if ng.shutdown {
-                        (false, true)
-                    } else if ng
-                        .dirty_since
-                        .is_some_and(|t| now2.saturating_duration_since(t) >= debounce)
-                    {
-                        ng.dirty_since = None;
-                        (true, false)
-                    } else {
-                        (false, false)
-                    }
+            let take_ready = |sig: &mut SseSignal, now: Instant| -> (bool, bool) {
+                let p = sig
+                    .plan_dirty_since
+                    .is_some_and(|t| now.saturating_duration_since(t) >= debounce);
+                if p {
+                    sig.plan_dirty_since = None;
                 }
+                let a = sig
+                    .assets_dirty_since
+                    .is_some_and(|t| now.saturating_duration_since(t) >= debounce);
+                if a {
+                    sig.assets_dirty_since = None;
+                }
+                (p, a)
+            };
+
+            let now = Instant::now();
+            let (ep, ea) = take_ready(&mut g, now);
+            if ep || ea {
+                (ep, ea, false)
             } else {
+                let next_poll =
+                    poll_interval.saturating_sub(now.saturating_duration_since(last_poll));
+                let next_ping =
+                    ping_interval.saturating_sub(now.saturating_duration_since(last_ping));
+                let mut wait_dur = next_poll.min(next_ping);
+                if let Some(t) = g.plan_dirty_since {
+                    wait_dur =
+                        wait_dur.min(debounce.saturating_sub(now.saturating_duration_since(t)));
+                }
+                if let Some(t) = g.assets_dirty_since {
+                    wait_dur =
+                        wait_dur.min(debounce.saturating_sub(now.saturating_duration_since(t)));
+                }
                 let (mut ng, _) = cv.wait_timeout(g, wait_dur).unwrap();
-                let now2 = Instant::now();
                 if ng.shutdown {
-                    (false, true)
-                } else if ng
-                    .dirty_since
-                    .is_some_and(|t| now2.saturating_duration_since(t) >= debounce)
-                {
-                    ng.dirty_since = None;
-                    (true, false)
+                    (false, false, true)
                 } else {
-                    (false, false)
+                    let (ep2, ea2) = take_ready(&mut ng, Instant::now());
+                    (ep2, ea2, false)
                 }
             }
         };
@@ -365,18 +550,28 @@ fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf) {
         if shutdown {
             return;
         }
-        if should_emit {
+        if emit_assets {
+            assets.reload_all();
+            sse.broadcast(b"event: reload\ndata: assets\n\n");
+        }
+        if emit_plan {
             sse.broadcast(b"data: change\n\n");
         }
 
         let now = Instant::now();
         if now.saturating_duration_since(last_poll) >= poll_interval {
             last_poll = now;
-            if let Some(sig) = plan_sig(&plan_path) {
-                if last_sig.is_some() && last_sig != Some(sig) {
+            if let Some(sig) = file_sig(&plan_path) {
+                if last_plan_sig.is_some() && last_plan_sig != Some(sig) {
                     sse.notify_changed();
                 }
-                last_sig = Some(sig);
+                last_plan_sig = Some(sig);
+            }
+            if let Some(sig) = assets.dir_signature() {
+                if last_web_sig.is_some() && last_web_sig.as_ref() != Some(&sig) {
+                    sse.notify_assets_changed();
+                }
+                last_web_sig = Some(sig);
             }
         }
         if now.saturating_duration_since(last_ping) >= ping_interval {
@@ -624,39 +819,17 @@ fn handle_connection(mut stream: TcpStream, shared: Arc<SharedState>) {
         "/" => {
             let plan_md = read_text(&shared.config.plan_path);
             let page_title = build_plan_state(&plan_md, &shared.config.title).title;
-            let html = format!(
-                "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<link rel=\"stylesheet\" href=\"/style.css\"></head>\n<body><script type=\"module\" src=\"/client.js\"></script></body></html>",
-                escape_html(&page_title)
-            );
+            let template_bytes = shared
+                .assets
+                .load("index.html")
+                .unwrap_or_else(|| FALLBACK_INDEX_HTML.as_bytes().to_vec());
+            let template = String::from_utf8_lossy(&template_bytes);
+            let html = template.replace("{{TITLE}}", &escape_html(&page_title));
             write_response(
                 &mut stream,
                 200,
                 "text/html; charset=utf-8",
                 html.as_bytes(),
-            );
-        }
-        "/style.css" => {
-            write_response(
-                &mut stream,
-                200,
-                "text/css; charset=utf-8",
-                STYLE_CSS.as_bytes(),
-            );
-        }
-        "/client.js" => {
-            write_response(
-                &mut stream,
-                200,
-                "text/javascript; charset=utf-8",
-                CLIENT_JS.as_bytes(),
-            );
-        }
-        "/viewport.js" => {
-            write_response(
-                &mut stream,
-                200,
-                "text/javascript; charset=utf-8",
-                VIEWPORT_JS.as_bytes(),
             );
         }
         "/api/events" => {
@@ -694,7 +867,15 @@ fn handle_connection(mut stream: TcpStream, shared: Arc<SharedState>) {
             },
             _ => write_response(&mut stream, 405, "text/plain", b"method not allowed"),
         },
-        _ => write_response(&mut stream, 404, "text/plain", b"not found"),
+        other => {
+            if let Some(name) = other.strip_prefix('/') {
+                if let Some(bytes) = shared.assets.load(name) {
+                    write_response(&mut stream, 200, asset_content_type(name), &bytes);
+                    return;
+                }
+            }
+            write_response(&mut stream, 404, "text/plain", b"not found");
+        }
     }
 }
 
@@ -755,6 +936,7 @@ mod tests {
         let mut app = AppServer::start(ServerConfig {
             plan_path: plan_copy.clone(),
             repo_dir: None,
+            web_dir: None,
             port: 0,
             host: "127.0.0.1".into(),
             title: String::new(),
@@ -920,6 +1102,113 @@ mod tests {
         let new_state: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(new_state["summary"]["goals"]["done"], 4);
         assert_eq!(new_state["summary"]["tasks"]["done"], 13);
+
+        app.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watches_and_reloads_html_css_js_assets_without_restart() {
+        let dir = std::env::temp_dir().join(format!(
+            "mnm-web-reload-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let web_dir = dir.join("web");
+        fs::create_dir_all(&web_dir).unwrap();
+        let plan_copy = dir.join("plan_dag.md");
+        let cache_file = dir.join("cache.json");
+        fs::write(&plan_copy, include_str!("../examples/sample_plan_dag.md")).unwrap();
+        fs::write(
+            web_dir.join("index.html"),
+            "<html><title>{{TITLE}}</title><body>v1</body></html>",
+        )
+        .unwrap();
+        fs::write(web_dir.join("style.css"), "body { color: red; }").unwrap();
+        fs::write(web_dir.join("client.js"), "console.log('v1');").unwrap();
+
+        let mut app = AppServer::start(ServerConfig {
+            plan_path: plan_copy,
+            repo_dir: None,
+            web_dir: Some(web_dir.clone()),
+            port: 0,
+            host: "127.0.0.1".into(),
+            title: "Reload Demo".into(),
+            cache_path: cache_file,
+        })
+        .unwrap();
+        let addr = app.addr();
+
+        // Initial disk contents served.
+        let (st, _, body) = http_request(addr, "GET", "/", None);
+        assert_eq!(st, 200);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("<title>Reload Demo</title>"));
+        assert!(html.contains("v1"));
+
+        let (st, _, body) = http_request(addr, "GET", "/style.css", None);
+        assert_eq!(st, 200);
+        assert_eq!(String::from_utf8(body).unwrap(), "body { color: red; }");
+
+        // Reject traversal / non-asset names.
+        let (st, _, _) = http_request(addr, "GET", "/../plan_dag.md", None);
+        assert_eq!(st, 404);
+        let (st, _, _) = http_request(addr, "GET", "/plan_dag.md", None);
+        assert_eq!(st, 404);
+
+        // Subscribe to SSE before editing UI assets.
+        let mut sse = TcpStream::connect(addr).unwrap();
+        sse.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+        sse.write_all(b"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        let mut buf = [0u8; 4096];
+        let mut acc = String::new();
+        while !acc.contains("retry:") {
+            let n = sse.read(&mut buf).unwrap();
+            assert!(n > 0);
+            acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+
+        // Update HTML, CSS, JS, and add a new helper JS file without restarting the server.
+        fs::write(
+            web_dir.join("index.html"),
+            "<html><title>{{TITLE}}</title><body>v2</body></html>",
+        )
+        .unwrap();
+        fs::write(web_dir.join("style.css"), "body { color: blue; }").unwrap();
+        fs::write(web_dir.join("client.js"), "console.log('v2');").unwrap();
+        fs::write(web_dir.join("helper.js"), "export const v = 2;").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !acc.contains("event: reload") && Instant::now() < deadline {
+            if let Ok(n) = sse.read(&mut buf) {
+                if n > 0 {
+                    acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        }
+        assert!(
+            acc.contains("event: reload\ndata: assets"),
+            "expected SSE reload event, got: {acc}"
+        );
+        drop(sse);
+
+        let (st, _, body) = http_request(addr, "GET", "/", None);
+        assert_eq!(st, 200);
+        assert!(String::from_utf8(body).unwrap().contains("v2"));
+
+        let (st, _, body) = http_request(addr, "GET", "/style.css", None);
+        assert_eq!(st, 200);
+        assert_eq!(String::from_utf8(body).unwrap(), "body { color: blue; }");
+
+        let (st, _, body) = http_request(addr, "GET", "/client.js", None);
+        assert_eq!(st, 200);
+        assert_eq!(String::from_utf8(body).unwrap(), "console.log('v2');");
+
+        let (st, head, body) = http_request(addr, "GET", "/helper.js", None);
+        assert_eq!(st, 200);
+        assert!(head.contains("text/javascript"));
+        assert_eq!(String::from_utf8(body).unwrap(), "export const v = 2;");
 
         app.close();
         let _ = fs::remove_dir_all(&dir);

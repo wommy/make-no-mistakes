@@ -35,7 +35,7 @@ This tool and methodology were created as the live engineering progress tracker 
 - **Optional Off-DAG Cross-Review Behind the Frontier (Multi-Vendor or Single-Vendor):**
   - On first invocation, asks the user concisely which optional features to enable (including off-DAG [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md), `1x -> 8x` scaling benchmarks, coverage/negative-control options, edge simplification overrides, live visualizer, and worker parallelism).
   - Supports both multi-vendor cross-review (preferred when multiple providers are installed) and single-vendor independent-instance mode (with harness, model, and effort-level discovery handled by `cross-review.md`), batching reviews at cohesive architectural boundaries behind the sealed frontier (`N - 1`) without ever blocking the forward DAG.
-- **Native Rust Binary (Zero Node.js, Tiny Memory Footprint):** Compiles to a single self-contained Rust executable with embedded browser assets, pure-Rust Sugiyama layout + PAV narrowing, and pure-`std` HTTP/1.1 + SSE server (~4–6 MB RSS vs ~95 MB under Node.js), storing layout caches outside the target repository.
+- **Native Rust Binary (Zero Node.js, Tiny Memory Footprint, Live UI Asset Reload):** Compiles to a single self-contained Rust executable with pure-Rust Sugiyama layout + PAV narrowing and pure-`std` HTTP/1.1 + SSE server (~4.7 MB RSS vs ~95 MB under Node.js). Automatically watches `web/` (`index.html`, `style.css`, `client.js`, `viewport.js`, and any extra `.js`/`.css`/`.html` assets) and hot-reloads UI edits into open browsers without rebuilding the Rust binary, falling back to compiled-in embedded assets when run standalone.
 
 ---
 
@@ -112,6 +112,7 @@ setsid -f ./target/release/make-no-mistakes \
 |---|---|---|---|
 | `--plan <path>` | `DAG_PLAN` | `./docs/plan_dag.md` or `examples/sample_plan_dag.md` | Path to the Markdown plan DAG file |
 | `--repo <path>` | `DAG_REPO` | *(none)* | Optional git repository root for live `HEAD / origin` status badge |
+| `--web <dir>` | `DAG_WEB` | Auto-detected `web/` (or embedded fallback) | Directory of JS/HTML/CSS assets to watch and hot-reload without rebuilding Rust |
 | `--port <num>` | `PORT` | `4317` | HTTP listen port |
 | `--host <addr>` | `HOST` | `127.0.0.1` | HTTP bind address |
 | `--title <text>` | `DAG_TITLE` | First `# Heading` in `plan_dag.md` | Optional header and HTML title override |

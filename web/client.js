@@ -2076,10 +2076,21 @@ async function refresh() {
   }
 }
 
+let pendingReload = false;
 const events = new EventSource("/api/events");
 events.addEventListener("open", () => void refresh());
 events.addEventListener("message", () => {
   if (document.visibilityState === "visible") void refresh();
+});
+events.addEventListener("reload", () => {
+  if (document.visibilityState === "visible") window.location.reload();
+  else pendingReload = true;
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    if (pendingReload) window.location.reload();
+    else void refresh();
+  }
 });
 events.addEventListener("error", () => lost());
 setInterval(() => {

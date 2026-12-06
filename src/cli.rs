@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 pub struct ServerConfig {
     pub plan_path: PathBuf,
     pub repo_dir: Option<PathBuf>,
+    pub web_dir: Option<PathBuf>,
     pub port: u16,
     pub host: String,
     pub title: String,
@@ -26,6 +27,7 @@ pub const USAGE: &str = "Usage: make-no-mistakes [options]
 Options:
   --plan <path>   Path to plan_dag.md (env: DAG_PLAN)
   --repo <path>   Optional git repository root for live HEAD/origin badge (env: DAG_REPO)
+  --web <dir>     Optional UI assets directory to watch & live-reload (env: DAG_WEB)
   --port <num>    HTTP listen port, default 4317 (env: PORT)
   --host <addr>   HTTP bind address, default 127.0.0.1 (env: HOST)
   --title <text>  Optional page title override; defaults to H1 of plan_dag.md (env: DAG_TITLE)
@@ -79,6 +81,32 @@ fn find_default_sample_plan(cwd: &Path) -> PathBuf {
     clean_path(&in_cwd)
 }
 
+fn find_default_web_dir(cwd: &Path) -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent();
+        for _ in 0..4 {
+            if let Some(d) = dir {
+                let candidate = d.join("web");
+                if candidate.join("client.js").is_file() {
+                    return Some(clean_path(&candidate));
+                }
+                dir = d.parent();
+            } else {
+                break;
+            }
+        }
+    }
+    let in_cwd = cwd.join("web");
+    if in_cwd.join("client.js").is_file() {
+        return Some(clean_path(&in_cwd));
+    }
+    let manifest_web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    if manifest_web.join("client.js").is_file() {
+        return Some(clean_path(&manifest_web));
+    }
+    None
+}
+
 pub fn parse_cli_args(
     argv: &[String],
     env: &HashMap<String, String>,
@@ -86,6 +114,7 @@ pub fn parse_cli_args(
 ) -> Result<CliOutcome, String> {
     let mut plan = env.get("DAG_PLAN").cloned().unwrap_or_default();
     let mut repo = env.get("DAG_REPO").cloned().unwrap_or_default();
+    let mut web = env.get("DAG_WEB").cloned().unwrap_or_default();
     let mut port_raw = env
         .get("PORT")
         .cloned()
@@ -113,6 +142,7 @@ pub fn parse_cli_args(
         match arg {
             "--plan" => plan = next()?,
             "--repo" => repo = next()?,
+            "--web" => web = next()?,
             "--port" => port_raw = next()?,
             "--host" => host = next()?,
             "--title" => title = next()?,
@@ -143,6 +173,12 @@ pub fn parse_cli_args(
         Some(absolutize(cwd, &repo))
     };
 
+    let web_dir = if !web.is_empty() {
+        Some(absolutize(cwd, &web))
+    } else {
+        find_default_web_dir(cwd)
+    };
+
     let cache_path = if !cache.is_empty() {
         absolutize(cwd, &cache)
     } else {
@@ -156,6 +192,7 @@ pub fn parse_cli_args(
     Ok(CliOutcome::Run(ServerConfig {
         plan_path,
         repo_dir,
+        web_dir,
         port,
         host,
         title,
@@ -181,6 +218,8 @@ mod tests {
             "examples/sample_plan_dag.md",
             "--repo",
             ".",
+            "--web",
+            "web",
             "--port",
             "4400",
             "--host",
@@ -198,6 +237,7 @@ mod tests {
         };
         assert_eq!(cfg.plan_path, cwd.join("examples/sample_plan_dag.md"));
         assert_eq!(cfg.repo_dir, Some(cwd.clone()));
+        assert_eq!(cfg.web_dir, Some(cwd.join("web")));
         assert_eq!(cfg.port, 4400);
         assert_eq!(cfg.host, "0.0.0.0");
         assert_eq!(cfg.title, "Custom DAG");
@@ -205,12 +245,14 @@ mod tests {
 
         let mut env = HashMap::new();
         env.insert("DAG_PLAN".into(), "examples/sample_plan_dag.md".into());
+        env.insert("DAG_WEB".into(), "/tmp/custom-web".into());
         env.insert("PORT".into(), "4500".into());
         env.insert("HOST".into(), "127.0.0.1".into());
         env.insert("DAG_TITLE".into(), "Env Title".into());
         let CliOutcome::Run(from_env) = parse_cli_args(&[], &env, &cwd).unwrap() else {
             panic!("expected Run");
         };
+        assert_eq!(from_env.web_dir, Some(PathBuf::from("/tmp/custom-web")));
         assert_eq!(from_env.port, 4500);
         assert_eq!(from_env.title, "Env Title");
 

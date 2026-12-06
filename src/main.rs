@@ -39,11 +39,19 @@ fn main() -> ExitCode {
 
     match AppServer::start(config.clone()) {
         Ok(app) => {
-            println!(
-                "http://{}/  (plan: {})",
-                app.addr(),
-                config.plan_path.display()
-            );
+            match &config.web_dir {
+                Some(web) => println!(
+                    "http://{}/  (plan: {}, web: {})",
+                    app.addr(),
+                    config.plan_path.display(),
+                    web.display()
+                ),
+                None => println!(
+                    "http://{}/  (plan: {}, web: embedded)",
+                    app.addr(),
+                    config.plan_path.display()
+                ),
+            }
             app.join();
             ExitCode::SUCCESS
         }
