@@ -147,7 +147,13 @@ Rules for `## Items by level`:
   unique across the table.
 - **`Files`** declares the explicit directory/file ownership boundary for that
   item so parallel workers never edit overlapping paths.
-- Escape literal pipe characters inside titles as `\|`.
+- **Optional `Negative control` column:** you may add a trailing
+  `Negative control` column (also recognized as `Neg control` or `Must fail`)
+  to record one concrete bad input, broken invariant, or injected failure that
+  must make the item's check fail (displayed in the viewer Inspector and card
+  tooltip; omit the column or use `-` / `none` when not needed — existing
+  7-column tables remain fully valid).
+- Escape literal pipe characters inside titles (and negative controls) as `\|`.
 
 ### 2.3 Live Status Title Prefixes
 
@@ -206,6 +212,10 @@ Rules for `## Module sub-DAGs`:
 - `Needs` references sibling `Id`s within the **same** `Parent` (or `none`).
 - Each parent's sub-DAG must be strictly acyclic and transitively reduced
   (except for any user-pinned `ID!` edges preserved on purpose).
+- **Optional `Negative control` column:** `## Module sub-DAGs` accepts the same
+  optional trailing `Negative control` column as `## Items by level` to record
+  a task-level falsifiability check (existing 5-column tables remain fully
+  valid).
 - Refine and adapt sub-DAG tasks as implementation unfolds so the diagram
   always reflects real architecture rather than stale assumptions.
 
@@ -285,8 +295,9 @@ Rules for `## Completion log`:
 - **Mandatory logging on completion:** Whenever marking a macro item `Done:`,
   **append a `## Completion log` entry** with its UTC completion timestamp,
   number of tests written and passing, coverage summary, separate-tree
-  `1x -> 8x` scaling factor (work and memory), and any notable issues
-  encountered and solved during implementation or verification.
+  `1x -> 8x` scaling factor (work and memory), any negative controls verified,
+  and any notable issues encountered and solved during implementation or
+  verification.
 
 ---
 
@@ -417,6 +428,17 @@ artifacts and test harnesses).
 - Require standard tests covering **both correctness and completeness**: normal
   execution paths, boundary values, malformed or adversarial inputs, error and
   recovery paths, state invariants, and regression cases for every fixed defect.
+- **In-suite negative controls (falsifiability, not expensive git-checkout
+  replays):** Ensure critical checks and verifiers can actually fail (aligned
+  with `cross-review.md` Principle 6) by writing **fast, self-contained
+  in-suite negative-control tests** — tests that pass *because* the validator,
+  runtime check, or benchmark harness rejects a concrete bad input, violated
+  invariant, or deliberately defective case. When helpful, record the concrete
+  negative control per node in the optional `Negative control` column of
+  `## Items by level` or `## Module sub-DAGs` (or in `## Completion log`). Do
+  **not** run expensive pre/post git-checkout red/green bugfix replays
+  (checking out older commits just to observe red before re-checking out the
+  fix) unless the user specifically asks for them.
 - Target **near-perfect to perfect code coverage** across every source module
   and architectural layer before marking any milestone `Verified:` or `Done:`.
 - Verify every invariant independently of the author's implementation

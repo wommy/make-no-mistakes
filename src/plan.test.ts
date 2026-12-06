@@ -610,6 +610,38 @@ Gate nodes: P0-01, GHOST
     assert.ok(s.problems.some((p) => p.includes("CYCLE OF NEEDS:")));
     assert.ok(s.problems.some((p) => p.includes("REDUNDANT NEED: P0-03 needs P0-02")));
   });
+
+  it("parses optional Negative control column on macro and sub-DAG tables while staying backward-compatible", () => {
+    const md = `# Neg Control Test
+
+## Items by level
+| Level | Id | Title | Size | Hard | Needs | Files | Negative control |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | P0-01 | Done: Core \\| Codec | M | yes | none | src/codec.ts | Truncated frame \\| bad CRC must return Err(CorruptFrame) |
+| 1 | P0-02 | Active [w1]: Docs | S | no | P0-01 | docs/ | none |
+| 1 | P0-03 | Config loader | S | no | P0-01 | src/cfg.ts | - |
+
+## Module sub-DAGs
+| Parent | Id | Title | Needs | Files | Must fail |
+| --- | --- | --- | --- | --- | --- |
+| P0-01 | crc | Done: CRC32C verifier | none | src/crc.ts | Single flipped payload bit must fail verify() |
+| P0-01 | frame | Done: Frame decoder | crc | src/frame.ts | — |
+`;
+    const s = buildPlanState(md);
+    assert.deepEqual(s.problems, []);
+    const byId = new Map(s.nodes.map((n) => [n.id, n]));
+    assert.equal(byId.get("P0-01")?.title, "Done: Core | Codec");
+    assert.equal(
+      byId.get("P0-01")?.negativeControl,
+      "Truncated frame | bad CRC must return Err(CorruptFrame)",
+    );
+    assert.equal(byId.get("P0-02")?.negativeControl, null);
+    assert.equal(byId.get("P0-03")?.negativeControl, null);
+    const crcSub = byId.get("P0-01")?.subnodes.find((sn) => sn.id === "crc");
+    const frameSub = byId.get("P0-01")?.subnodes.find((sn) => sn.id === "frame");
+    assert.equal(crcSub?.negativeControl, "Single flipped payload bit must fail verify()");
+    assert.equal(frameSub?.negativeControl, null);
+  });
 });
 
 describe("browser client syntax check", () => {

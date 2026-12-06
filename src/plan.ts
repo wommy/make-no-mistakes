@@ -27,6 +27,7 @@ export interface PlanRow {
   needs: string[];
   pinnedNeeds: string[];
   files: string[];
+  negativeControl: string | null;
 }
 
 export interface SubPlanRow {
@@ -36,6 +37,7 @@ export interface SubPlanRow {
   needs: string[];
   pinnedNeeds: string[];
   files: string[];
+  negativeControl: string | null;
 }
 
 export interface CompletionLogEntry {
@@ -58,6 +60,7 @@ export interface ViewSubNode {
   needs: string[];
   pinnedNeeds: string[];
   dependents: string[];
+  negativeControl: string | null;
   state: NodeState;
   ready: boolean;
 }
@@ -82,6 +85,7 @@ export interface ViewNode {
   needs: string[];
   pinnedNeeds: string[];
   dependents: string[];
+  negativeControl: string | null;
   state: NodeState;
   ready: boolean;
   completedAt: string | null;
@@ -184,6 +188,26 @@ function parseFilesCell(raw: string): string[] {
     .split(",")
     .map((s) => s.trim().replaceAll("`", ""))
     .filter((s) => s !== "");
+}
+
+function isNegativeControlHeader(cell: string): boolean {
+  const norm = cell.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return (
+    norm === "negative control" ||
+    norm === "neg control" ||
+    norm === "negcontrol" ||
+    norm === "must fail" ||
+    norm === "falsification" ||
+    norm === "control"
+  );
+}
+
+function parseNegativeControlCell(raw: string): string | null {
+  const cleaned = raw.trim().replaceAll("\\|", "|");
+  if (cleaned === "" || cleaned === "-" || cleaned === "–" || cleaned === "—" || cleaned.toLowerCase() === "none") {
+    return null;
+  }
+  return cleaned;
 }
 
 export function parseTitle(markdown: string): string {
@@ -579,24 +603,35 @@ export function parsePlan(markdown: string): PlanRow[] {
   const start = lines.findIndex((l) => l.startsWith("## Items by level"));
   if (start < 0) return [];
   const rows: PlanRow[] = [];
+  let hasNegCol = false;
+  let seenHeader = false;
   for (let i = start + 1; i < lines.length && !lines[i].startsWith("## "); i++) {
     const line = lines[i];
     if (!line.startsWith("|")) continue;
     const p = splitUnescapedPipes(line);
     const n = p.length;
     if (n < 9) continue;
-    const level = Number(p[1].trim());
-    if (!Number.isInteger(level) || p[1].trim() === "") continue;
-    const parsedNeeds = parseNeedsCell(p[n - 3]);
+    const firstCell = p[1].trim();
+    if (!seenHeader && !/^-+$/.test(firstCell) && !/^\d+$/.test(firstCell)) {
+      seenHeader = true;
+      hasNegCol = n >= 10 && isNegativeControlHeader(p[n - 2]);
+      continue;
+    }
+    const level = Number(firstCell);
+    if (!Number.isInteger(level) || firstCell === "") continue;
+    const useNeg = hasNegCol && n >= 10;
+    const tail = useNeg ? 1 : 0;
+    const parsedNeeds = parseNeedsCell(p[n - 3 - tail]);
     rows.push({
       id: p[2].trim(),
       level,
-      title: p.slice(3, n - 5).join("|").trim().replaceAll("\\|", "|"),
-      size: p[n - 5].trim(),
-      hard: p[n - 4].trim().toLowerCase() === "yes",
+      title: p.slice(3, n - 5 - tail).join("|").trim().replaceAll("\\|", "|"),
+      size: p[n - 5 - tail].trim(),
+      hard: p[n - 4 - tail].trim().toLowerCase() === "yes",
       needs: parsedNeeds.needs,
       pinnedNeeds: parsedNeeds.pinnedNeeds,
-      files: parseFilesCell(p[n - 2]),
+      files: parseFilesCell(p[n - 2 - tail]),
+      negativeControl: useNeg ? parseNegativeControlCell(p[n - 2]) : null,
     });
   }
   return rows;
@@ -607,6 +642,8 @@ export function parseSubPlan(markdown: string): SubPlanRow[] {
   const start = lines.findIndex((l) => l.startsWith("## Module sub-DAGs"));
   if (start < 0) return [];
   const rows: SubPlanRow[] = [];
+  let hasNegCol = false;
+  let seenHeader = false;
   for (let i = start + 1; i < lines.length && !lines[i].startsWith("## "); i++) {
     const line = lines[i];
     if (!line.startsWith("|")) continue;
@@ -615,15 +652,23 @@ export function parseSubPlan(markdown: string): SubPlanRow[] {
     if (n < 7) continue;
     const parent = p[1].trim();
     const id = p[2].trim();
-    if (parent === "" || id === "" || parent === "Parent" || /^-+$/.test(parent)) continue;
-    const parsedNeeds = parseNeedsCell(p[n - 3]);
+    if (!seenHeader && /^parent$/i.test(parent)) {
+      seenHeader = true;
+      hasNegCol = n >= 8 && isNegativeControlHeader(p[n - 2]);
+      continue;
+    }
+    if (parent === "" || id === "" || /^parent$/i.test(parent) || /^-+$/.test(parent)) continue;
+    const useNeg = hasNegCol && n >= 8;
+    const tail = useNeg ? 1 : 0;
+    const parsedNeeds = parseNeedsCell(p[n - 3 - tail]);
     rows.push({
       parent,
       id,
-      title: p.slice(3, n - 3).join("|").trim().replaceAll("\\|", "|"),
+      title: p.slice(3, n - 3 - tail).join("|").trim().replaceAll("\\|", "|"),
       needs: parsedNeeds.needs,
       pinnedNeeds: parsedNeeds.pinnedNeeds,
-      files: parseFilesCell(p[n - 2]),
+      files: parseFilesCell(p[n - 2 - tail]),
+      negativeControl: useNeg ? parseNegativeControlCell(p[n - 2]) : null,
     });
   }
   return rows;
@@ -872,6 +917,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
       needs: validNeeds,
       pinnedNeeds: validPinnedOf(r),
       dependents: dependentsMap.get(r.id) ?? [],
+      negativeControl: r.negativeControl,
       state,
       ready: state === "unstarted" && validNeeds.every((n) => statusById.get(n) === "done"),
       completedAt: null,
@@ -1012,6 +1058,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
         needs: validNeeds,
         pinnedNeeds: s.pinnedNeeds.filter((need) => need !== s.id && subIds.has(need)),
         dependents: subDependents.get(s.id) ?? [],
+        negativeControl: s.negativeControl,
         state: st,
         ready: st === "unstarted" && validNeeds.every((need) => subState.get(need) === "done"),
       };

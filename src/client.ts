@@ -19,6 +19,7 @@ type NodeState = "unstarted" | "active" | "verifying" | "verified" | "done" | "w
 interface SubNode {
   parent: string; id: string; title: string; cleanTitle: string; short: string;
   owner: string; files: string[]; needs: string[]; pinnedNeeds?: string[]; dependents: string[];
+  negativeControl?: string | null;
   state: NodeState; ready: boolean;
 }
 interface SubEdge { from: string; to: string }
@@ -26,7 +27,9 @@ interface Node {
   id: string; level: number; title: string; cleanTitle: string; short: string;
   phase: string; owner: string; files: string[]; size: string; hard: boolean;
   gate?: boolean;
-  needs: string[]; pinnedNeeds?: string[]; dependents: string[]; state: NodeState; ready: boolean;
+  needs: string[]; pinnedNeeds?: string[]; dependents: string[];
+  negativeControl?: string | null;
+  state: NodeState; ready: boolean;
   completedAt: string | null; completionOrder: number | null;
   completionMarkdown: string | null; completionHtml: string | null;
   subnodes: SubNode[]; subedges: SubEdge[];
@@ -737,7 +740,7 @@ function updateFilterChips(): void {
 
 function subMatchesQuery(sn: SubNode, query: string): boolean {
   if (query === "") return false;
-  const hay = `${sn.id} ${sn.cleanTitle} ${sn.owner} ${sn.files.join(" ")}`.toLowerCase();
+  const hay = `${sn.id} ${sn.cleanTitle} ${sn.owner} ${sn.files.join(" ")} ${sn.negativeControl ?? ""}`.toLowerCase();
   return hay.includes(query);
 }
 
@@ -745,7 +748,7 @@ function matchesFilter(n: Node, query: string): boolean {
   if (phaseFilter && n.phase !== phaseFilter) return false;
   if (statusFilter && effectiveStatus(n) !== statusFilter) return false;
   if (query !== "") {
-    const hay = `${n.id} ${n.cleanTitle} ${n.owner} ${n.files.join(" ")} ${n.phase}`.toLowerCase();
+    const hay = `${n.id} ${n.cleanTitle} ${n.owner} ${n.files.join(" ")} ${n.phase} ${n.negativeControl ?? ""}`.toLowerCase();
     const subHit = n.subnodes.some((sn) => subMatchesQuery(sn, query));
     if (!hay.includes(query) && !subHit) return false;
   }
@@ -1267,6 +1270,11 @@ function fillHeaderRow(n: Node): HTMLElement {
     gate.title = "Gate / approval node — direct edges to this node are preserved under transitive reduction";
     head.append(gate);
   }
+  if (n.negativeControl) {
+    const neg = el("span", "neg-ctrl-pill", "neg-ctrl");
+    neg.title = `Negative control (must fail): ${n.negativeControl}`;
+    head.append(neg);
+  }
   if (n.subnodes.length > 0) {
     const doneSubs = n.subnodes.filter((s) => s.state === "done").length;
     const pill = el("span", "sub-count", `${doneSubs}/${n.subnodes.length} mods`);
@@ -1343,7 +1351,7 @@ function fill(card: HTMLElement, n: Node, sublayout?: SubLayout): void {
       snEl.style.width = `${sb.w}px`;
       snEl.style.height = `${sb.h}px`;
       const stLabel = STATE_LABELS[effectiveStatus(sn)] ?? sn.state;
-      snEl.title = `${n.id} / ${sn.id} [${stLabel}]${sn.owner ? ` (@${sn.owner})` : ""}\n${sn.cleanTitle}${sn.files.length ? `\nFiles: ${sn.files.join(", ")}` : ""}`;
+      snEl.title = `${n.id} / ${sn.id} [${stLabel}]${sn.owner ? ` (@${sn.owner})` : ""}\n${sn.cleanTitle}${sn.files.length ? `\nFiles: ${sn.files.join(", ")}` : ""}${sn.negativeControl ? `\nNegative control: ${sn.negativeControl}` : ""}`;
 
       const sHead = el("div", "sub-head");
       sHead.append(el("span", "sub-dot"), el("span", "sub-code", sn.id));
@@ -1954,6 +1962,15 @@ function showSubDetail(parentId: string, subId: string): void {
   stat(facts, "unblocks", String(sn.dependents.length));
   detail.append(facts);
 
+  if (sn.negativeControl) {
+    const negRow = el("div", "detail-group");
+    negRow.append(
+      el("span", "group-label", "Negative control (must fail):"),
+      el("div", "neg-ctrl-box", sn.negativeControl),
+    );
+    detail.append(negRow);
+  }
+
   if (sn.files.length > 0) {
     const fRow = el("div", "detail-group");
     fRow.append(el("span", "group-label", "Files:"));
@@ -2019,6 +2036,15 @@ function showDetail(id: string): void {
   stat(facts, "owner", n.state === "verified" ? "queued to land" : n.owner ? `@${n.owner}` : "none");
   stat(facts, "hard", n.hard ? "yes" : "no", n.hard ? "bad" : "");
   detail.append(facts);
+
+  if (n.negativeControl) {
+    const negRow = el("div", "detail-group");
+    negRow.append(
+      el("span", "group-label", "Negative control (must fail):"),
+      el("div", "neg-ctrl-box", n.negativeControl),
+    );
+    detail.append(negRow);
+  }
 
   if (n.completedAt || n.completionHtml) {
     const cRow = el("div", "detail-group");

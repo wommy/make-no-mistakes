@@ -361,6 +361,16 @@ svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: no
   padding: 2px 7px; border-radius: 999px; flex: none;
   background: var(--verify-bg); color: var(--verify-fg); border: 1px solid var(--verify-line);
 }
+.neg-ctrl-pill {
+  font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 6px; border-radius: 999px; flex: none;
+  background: var(--panel); color: var(--dim); border: 1px solid var(--line);
+}
+.neg-ctrl-box {
+  background: var(--bg); border: 1px solid var(--line); border-left: 3px solid var(--active-line);
+  border-radius: 7px; padding: 6px 9px; font-size: 12px; line-height: 1.42; color: var(--text);
+  overflow-wrap: anywhere;
+}
 .jump-pin {
   margin-left: 4px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.03em;
   opacity: 0.85; font-weight: 800;
