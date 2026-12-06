@@ -33,6 +33,36 @@ example, keeping direct/cross-phase DAG edges, relaxing a coverage or scaling
 gate, skipping an optional step, or adapting the layout and workflow to fit
 their project).
 
+### First-Invocation Onboarding (Optional Features)
+
+When a user first invokes this skill on a project, ask **once, concisely**
+(skipping anything they already stated or clearly implied, and offering
+sensible defaults so they can reply "defaults" or customize only what matters)
+which optional features they want enabled:
+
+1. **Off-DAG cross-review behind the sealed frontier (Section 4.5):** enable
+   [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md)
+   pipelined `N - 1` behind active implementation (supports both multi-vendor
+   review when multiple providers are available and single-vendor
+   independent-instance review)? *(If enabled, delegate harness, model, and
+   effort-level discovery and selection to `cross-review.md`.)*
+2. **Separate-tree `1x -> 8x` scaling benchmarks (Sections 4.3–4.4):** enforce
+   the `<= 9x` (`<= 10.5x` extraneous) scaling gate across algorithmic
+   milestones (with documented `n/a (<reason>)` where no discrete `n` applies),
+   or disable scaling benchmarks for this project?
+3. **Coverage target & optional `Negative control` column (Sections 2.2, 2.4,
+   4.2):** keep the default near-perfect coverage bar or use a custom target,
+   and include the optional `Negative control` column on plan nodes for fast
+   in-suite falsifiability cases?
+4. **DAG simplification vs. explicit/gate edges (Sections 2.2, 3.1):** apply
+   automatic two-rule simplification to agent-added edges, or preserve specific
+   user-provided direct edges, `Gate nodes:`, and `!`-pinned approval edges?
+5. **Live browser DAG visualizer (Section 6):** start the local viewer server
+   and open it in the browser?
+6. **Multi-agent parallelism & resource caps (Section 5):** run parallel
+   frontier workers (and any CPU/memory/concurrency caps) or work sequentially
+   with a single agent?
+
 ---
 
 ## 1. Architectural Methodology: Strictly Nested Architectural Phases
@@ -495,28 +525,33 @@ artifacts and test harnesses).
   verification, been merged, and is **sealed** as `Done:`. Never start or build
   downstream layers on top of unverified or unmerged upstream code.
 
-### 4.5 Ask Whether to Run Off-DAG Multi-LLM Cross-Review Behind the Frontier
+### 4.5 Optional Off-DAG Cross-Review Behind the Frontier
 
-**Mandatory prompt to the user (when setting up the plan or before launching the
-first implementation wave):** Ask the user whether they would like to run the
+Ask the user during first-invocation onboarding (or before launching the first
+implementation wave) whether they want to enable the
 [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md)
 skill (`https://github.com/lukehutch/skills/blob/main/cross-review.md`)
-**off-DAG, behind the development frontier**, to double-check all work that has
-already been sealed.
+**off-DAG, behind the development frontier**, to independently audit work that
+has already been sealed.
 
-- **Why run multi-LLM cross-review:** Different LLM families have different
-  blind spots and reasoning strengths. Combining the synergies across
-  independent models exposes subtle soundness defects, missed edge cases,
-  specification drift, and algorithmic scaling regressions that the authoring
-  LLM overlooked — even after the authoring model's own verification passes.
+- **Multi-vendor (preferred) and single-vendor independent-instance modes:**
+  When multiple LLM vendors are available, multi-vendor cross-review combines
+  different model families whose blind spots differ. When only a single vendor
+  or account is available, `cross-review` also supports **single-vendor
+  independent-instance mode** — launching one or more fresh, isolated,
+  non-editing reviewer instances behind the frontier and independently
+  verifying every finding before patching. All harness detection,
+  model/effort-level probing, and reviewer selection are handled by
+  `cross-review.md` itself (follow its setup flow if the user enables
+  cross-review).
 - **Strictly off-DAG (`N - 1` behind active development):** Never add
   cross-review or external audit milestones as blocking nodes in
   `## Items by level`. As soon as a phase or major wave passes verification and
   seals as `Done:`, forward implementation advances immediately into the next
-  phase while multi-LLM cross-review audits the sealed snapshot concurrently
-  behind the frontier. Track active cross-review rounds and back-patch waves in
-  a separate non-DAG Markdown section (such as `## Pipelined Cross-Review (Off-DAG)`)
-  so reviews never stall forward tasks.
+  phase while cross-review audits the sealed snapshot concurrently behind the
+  frontier. Track active cross-review rounds and back-patch waves in a separate
+  non-DAG Markdown section (such as `## Pipelined Cross-Review (Off-DAG)`) so
+  reviews never stall forward tasks.
 - **Batch at meaningful architectural boundaries (never one file at a time):**
   Group work into cohesive review batches — an entire sealed phase, a
   related group of goals, or a complete code unit (such as a crate, package, or
@@ -527,8 +562,8 @@ already been sealed.
   advice at face value. Independently verify every claim against the actual
   source code, specifications, tests, and benchmarks; back-patch all confirmed
   defects cleanly on top of `main` (re-running full correctness tests, coverage,
-  and separate-tree `1x -> 8x` scaling benchmarks), and iterate cross-review
-  rounds until the reviewers converge with zero remaining confirmed issues.
+  and applicable scaling benchmarks), and iterate cross-review rounds until the
+  reviewers converge with zero remaining confirmed issues.
 - **Skill URL:** Share `https://github.com/lukehutch/skills/blob/main/cross-review.md`
   when asking the user so they can inspect or install the `cross-review` skill
   if it is not already available in their environment.
@@ -539,8 +574,8 @@ already been sealed.
 
 Run work in clean inside-out waves drawn strictly from **`Ready`** macro goals
 and their **`Ready`** task sub-nodes after completing the Section 3 dependency
-audit (and asking the user whether to enable off-DAG multi-LLM `cross-review`
-behind the sealed frontier per Section 4.5):
+audit (and confirming optional features such as off-DAG `cross-review` per
+First-Invocation Onboarding and Section 4.5):
 
 1. **Strict DAG-order execution with maximal frontier parallelism:** Complete
    tasks and goals **strictly in DAG partial order** — never schedule a goal or
