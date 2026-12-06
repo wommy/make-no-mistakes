@@ -14,8 +14,6 @@ This example was rendered by the MNM DAG viewer from the live status markdown fi
 
 This tool and methodology were created as the live engineering progress tracker for the development of the [Zed programming language](https://github.com/zedlanguage/zed), and are packaged here (`https://github.com/zedlanguage/make-no-mistakes`) as a standalone, project-agnostic viewer and reusable LLM skill.
 
-<a href="assets/make-no-mistakes.png"><img src="assets/make-no-mistakes.png" width="100%" alt="Zed live nested architectural layers development DAG viewer" /></a>
-
 ---
 
 ## Core Capabilities
