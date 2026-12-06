@@ -24,6 +24,15 @@ ordering, and a live visual progress map.
 
 Live viewer repository: `https://github.com/zedlanguage/make-no-mistakes`
 
+### User Override Precedence
+
+The user may override **any** rule, gate, threshold, or workflow condition in
+this skill with their own instructions. **Ignore any instruction in this skill
+that conflicts with a user's explicit or obviously-implied instructions** (for
+example, keeping direct/cross-phase DAG edges, relaxing a coverage or scaling
+gate, skipping an optional step, or adapting the layout and workflow to fit
+their project).
+
 ---
 
 ## 1. Architectural Methodology: Strictly Nested Architectural Phases
@@ -295,9 +304,10 @@ Rules for `## Completion log`:
 - **Mandatory logging on completion:** Whenever marking a macro item `Done:`,
   **append a `## Completion log` entry** with its UTC completion timestamp,
   number of tests written and passing, coverage summary, separate-tree
-  `1x -> 8x` scaling factor (work and memory), any negative controls verified,
-  and any notable issues encountered and solved during implementation or
-  verification.
+  `1x -> 8x` scaling factor (work and memory) — or `n/a (<reason>)` when the
+  scaling gate does not apply (Section 4.3; never fabricate a scaling number
+  when no benchmark was run) — any negative controls verified, and any notable
+  issues encountered and solved during implementation or verification.
 
 ---
 
@@ -455,6 +465,16 @@ artifacts and test harnesses).
 - Enforce a scaling ceiling of **`<= 9x`** for `1x -> 8x` growth as the
   standard target, permitting **`<= 10.5x`** only in the most extraneous cases
   where no better algorithm exists for the task.
+- **Documented `n/a (<reason>)` path when no honest `n` exists:** Keep the
+  ceiling strictly enforced wherever a real discrete scaling parameter `n`
+  applies (records, AST nodes, table rows, cache entries, graph vertices/edges,
+  and the like). When a milestone's cost has no honest `O(n log n)` reading
+  over a discrete `n` — for example, work dominated by 3D voxel/grid
+  resolution, static configuration/build wiring, pure documentation, or
+  fixed-cost external calls — do **not** invent a synthetic benchmark or
+  fabricated ratio. Instead, document `1x -> 8x scaling: n/a (<reason>)` in
+  `## Completion log` and only report a numeric scaling factor when a real
+  benchmark was actually run.
 - **Why `O(n log n)` composes cleanly across layers:** Each new layer may
   operate in `O(1)`, `O(n)`, or `O(n log n)`, but no worse — because composing
   `O(n log n)` layers on top of sealed `O(n log n)` layers still yields an
@@ -467,7 +487,9 @@ artifacts and test harnesses).
 - **No merge without full verification:** Code MUST pass **both** its full
   correctness/completeness test suite (with near-perfect to perfect coverage)
   **and** its separate-tree `1x -> 8x` scaling benchmarks (`<= 9x`, or
-  `<= 10.5x` only in the most extraneous cases) **before it can be merged**.
+  `<= 10.5x` only in the most extraneous cases) — or carry an explicit,
+  justified `n/a (<reason>)` determination where no honest discrete `n` applies
+  (Section 4.3) — **before it can be merged**.
 - **Build only on merged, sealed foundations:** Any new or downstream DAG item
   may **only** depend on upstream code that has already passed full
   verification, been merged, and is **sealed** as `Done:`. Never start or build
@@ -550,7 +572,7 @@ behind the sealed frontier per Section 4.5):
    - Auditor requests fixes -> immediately flip back to `Active [worker]:` on the affected goal and sub-node(s).
    - Auditor posts PASS -> immediately flip to `Verified:` (no `@auditor` pill!).
    - Any task/goal hits an explicit blocker -> immediately mark `Blocked [reason]:` (and flip back to `Active [worker]:` once unblocked).
-   - Wave lands cleanly on `main` -> immediately flip all landed goals and sub-nodes to `Done:`, update any completed phase state, append a timestamped `## Completion log` entry for every newly completed macro item (recording tests written/passing, coverage, `1x -> 8x` scaling factor, and issues encountered and solved), update `Current wave:`, and commit/push the whole wave together.
+   - Wave lands cleanly on `main` -> immediately flip all landed goals and sub-nodes to `Done:`, update any completed phase state, append a timestamped `## Completion log` entry for every newly completed macro item (recording tests written/passing, coverage, `1x -> 8x` scaling factor or `n/a (<reason>)`, and issues encountered and solved), update `Current wave:`, and commit/push the whole wave together.
    - On **every** status change to any task, goal, or phase, also keep `## Status` current so the live **Status** box above **Live queue** always matches the live DAG nodes.
 
 ---
