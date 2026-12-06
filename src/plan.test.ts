@@ -9,6 +9,7 @@ import {
   compareCompletedNodes,
   parseCompletionLog,
   parseCompletionTimestamp,
+  parseGateNodes,
   parsePlan,
   parsePhases,
   parseStatusSection,
@@ -549,6 +550,65 @@ describe("DAG and sub-DAG validation rules", () => {
     assert.deepEqual(rows[0].files, ["src/a.ts", "src/b.ts"]);
     const subs = parseSubPlan(md);
     assert.equal(subs[0].title, "Done: Left | Right");
+  });
+
+  it("preserves direct edges to declared Gate nodes and !-pinned edges under transitive reduction and phase-skipping checks", () => {
+    const md = `# Gate Test
+
+Gate nodes: \`P0-01\`
+
+## Phases
+| Phase | Title |
+| --- | --- |
+| P0 | Spec & Approval |
+| P1 | Core Build |
+| P2 | Integration |
+
+## Items by level
+| Level | Id | Title | Size | Hard | Needs | Files |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | P0-01 | Done: Spec approval gate | S | no | none | docs/spec.md |
+| 1 | P1-01 | Done: Core engine | M | no | P0-01 | src/core.ts |
+| 2 | P1-02 | Done: Core API | M | no | P0-01, P1-01 | src/api.ts |
+| 3 | P2-01 | End-to-end integration | M | no | P0-01, P1-01!, P1-02 | src/e2e.ts |
+
+## Module sub-DAGs
+| Parent | Id | Title | Needs | Files |
+| --- | --- | --- | --- | --- |
+| P2-01 | spec_check | Done: Verify approved contract | none | src/e2e_check.ts |
+| P2-01 | runner | Run pipeline | spec_check | src/e2e_run.ts |
+| P2-01 | report | Emit final report | spec_check!, runner | src/e2e_report.ts |
+`;
+    assert.deepEqual(parseGateNodes(md), ["P0-01"]);
+    const s = buildPlanState(md);
+    assert.deepEqual(s.problems, []);
+    const byId = new Map(s.nodes.map((n) => [n.id, n]));
+    assert.equal(byId.get("P0-01")?.gate, true);
+    assert.equal(byId.get("P1-01")?.gate, false);
+    assert.deepEqual(byId.get("P2-01")?.needs, ["P0-01", "P1-01", "P1-02"]);
+    assert.deepEqual(byId.get("P2-01")?.pinnedNeeds, ["P1-01"]);
+    const reportSub = byId.get("P2-01")?.subnodes.find((sn) => sn.id === "report");
+    assert.deepEqual(reportSub?.needs, ["spec_check", "runner"]);
+    assert.deepEqual(reportSub?.pinnedNeeds, ["spec_check"]);
+  });
+
+  it("still rejects unknown gate nodes, unpinned redundant edges, and cycles involving gate/pinned edges", () => {
+    const md = `# Bad Gate Test
+
+Gate nodes: P0-01, GHOST
+
+## Items by level
+| Level | Id | Title | Size | Hard | Needs | Files |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | P0-01 | Gate with cycle | S | no | P0-02! | a.ts |
+| 1 | P0-02 | Cycles back to gate | S | no | P0-01 | b.ts |
+| 2 | P0-03 | Unpinned redundant edge | S | no | P0-02, P0-04 | c.ts |
+| 1 | P0-04 | Intermediate | S | no | P0-02 | d.ts |
+`;
+    const s = buildPlanState(md);
+    assert.ok(s.problems.some((p) => p.includes("UNKNOWN GATE NODE: GHOST")));
+    assert.ok(s.problems.some((p) => p.includes("CYCLE OF NEEDS:")));
+    assert.ok(s.problems.some((p) => p.includes("REDUNDANT NEED: P0-03 needs P0-02")));
   });
 });
 

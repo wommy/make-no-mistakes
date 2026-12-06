@@ -25,6 +25,7 @@ export interface PlanRow {
   size: string;
   hard: boolean;
   needs: string[];
+  pinnedNeeds: string[];
   files: string[];
 }
 
@@ -33,6 +34,7 @@ export interface SubPlanRow {
   id: string;
   title: string;
   needs: string[];
+  pinnedNeeds: string[];
   files: string[];
 }
 
@@ -54,6 +56,7 @@ export interface ViewSubNode {
   owner: string;
   files: string[];
   needs: string[];
+  pinnedNeeds: string[];
   dependents: string[];
   state: NodeState;
   ready: boolean;
@@ -75,7 +78,9 @@ export interface ViewNode {
   files: string[];
   size: string;
   hard: boolean;
+  gate: boolean;
   needs: string[];
+  pinnedNeeds: string[];
   dependents: string[];
   state: NodeState;
   ready: boolean;
@@ -145,13 +150,31 @@ export function splitUnescapedPipes(line: string): string[] {
   return line.split(/(?<!\\)\|/);
 }
 
-function parseNeedsCell(raw: string): string[] {
+function parseNeedsCell(raw: string): { needs: string[]; pinnedNeeds: string[] } {
   const trimmed = raw.trim();
-  if (trimmed === "" || trimmed === "none") return [];
-  return trimmed
-    .split(/,\s*/)
-    .map((s) => s.trim())
-    .filter((s) => s !== "");
+  if (trimmed === "" || trimmed.toLowerCase() === "none") {
+    return { needs: [], pinnedNeeds: [] };
+  }
+  const needs: string[] = [];
+  const pinnedNeeds: string[] = [];
+  const seenNeeds = new Set<string>();
+  const seenPinned = new Set<string>();
+  for (const part of trimmed.split(/,\s*/)) {
+    const token = part.trim();
+    if (token === "") continue;
+    const pinned = token.endsWith("!") && token.length > 1;
+    const id = (pinned ? token.slice(0, -1) : token).trim();
+    if (id === "") continue;
+    if (!seenNeeds.has(id)) {
+      seenNeeds.add(id);
+      needs.push(id);
+    }
+    if (pinned && !seenPinned.has(id)) {
+      seenPinned.add(id);
+      pinnedNeeds.push(id);
+    }
+  }
+  return { needs, pinnedNeeds };
 }
 
 function parseFilesCell(raw: string): string[] {
@@ -171,6 +194,46 @@ export function parseTitle(markdown: string): string {
 export function parseWaveHint(markdown: string): string {
   const m = /^Current wave:\s*(.+)$/m.exec(markdown);
   return m ? m[1].trim() : "";
+}
+
+// Parses optional `Gate nodes: P0-01, P0-02` (or singular `Gate node:`) header
+// metadata lines outside fenced code blocks. Direct edges targeting a gate node
+// are preserved under transitive reduction (Rule B) and phase-skipping checks (Rule A).
+export function parseGateNodes(markdown: string): string[] {
+  const lines = markdown.replaceAll("\r\n", "\n").split("\n");
+  let fenceChar = "";
+  let fenceLen = 0;
+  const gates: string[] = [];
+  const seen = new Set<string>();
+
+  for (const line of lines) {
+    if (fenceChar !== "") {
+      const closeM = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+      if (closeM && closeM[1][0] === fenceChar && closeM[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const openM = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (openM) {
+      fenceChar = openM[1][0];
+      fenceLen = openM[1].length;
+      continue;
+    }
+    const m = /^Gate\s+nodes?:\s*(.+)$/i.exec(line);
+    if (!m) continue;
+    const raw = m[1].trim();
+    if (raw === "" || raw.toLowerCase() === "none") continue;
+    for (const part of raw.split(/,\s*/)) {
+      const cleaned = stripBackticks(part).replace(/!$/, "").trim();
+      if (cleaned !== "" && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        gates.push(cleaned);
+      }
+    }
+  }
+  return gates;
 }
 
 // Extracts an optional top-level `## Status` section under the tracking
@@ -524,13 +587,15 @@ export function parsePlan(markdown: string): PlanRow[] {
     if (n < 9) continue;
     const level = Number(p[1].trim());
     if (!Number.isInteger(level) || p[1].trim() === "") continue;
+    const parsedNeeds = parseNeedsCell(p[n - 3]);
     rows.push({
       id: p[2].trim(),
       level,
       title: p.slice(3, n - 5).join("|").trim().replaceAll("\\|", "|"),
       size: p[n - 5].trim(),
       hard: p[n - 4].trim().toLowerCase() === "yes",
-      needs: parseNeedsCell(p[n - 3]),
+      needs: parsedNeeds.needs,
+      pinnedNeeds: parsedNeeds.pinnedNeeds,
       files: parseFilesCell(p[n - 2]),
     });
   }
@@ -551,11 +616,13 @@ export function parseSubPlan(markdown: string): SubPlanRow[] {
     const parent = p[1].trim();
     const id = p[2].trim();
     if (parent === "" || id === "" || parent === "Parent" || /^-+$/.test(parent)) continue;
+    const parsedNeeds = parseNeedsCell(p[n - 3]);
     rows.push({
       parent,
       id,
       title: p.slice(3, n - 3).join("|").trim().replaceAll("\\|", "|"),
-      needs: parseNeedsCell(p[n - 3]),
+      needs: parsedNeeds.needs,
+      pinnedNeeds: parsedNeeds.pinnedNeeds,
       files: parseFilesCell(p[n - 2]),
     });
   }
@@ -595,7 +662,13 @@ function compareNaturalPhase(a: string, b: string): number {
 }
 
 // Detects cycles and redundant transitive edges (transitive reduction check).
-export function shapeProblems(nodes: { id: string; needs: string[] }[]): string[] {
+// Direct edges explicitly pinned via `ID!` (`keepNeeds`) or pointing to a
+// declared gate node (`globalKeepTargets`) are preserved without emitting
+// `REDUNDANT NEED`, while cycles remain strictly forbidden.
+export function shapeProblems(
+  nodes: { id: string; needs: string[]; keepNeeds?: readonly string[] }[],
+  globalKeepTargets: ReadonlySet<string> = new Set(),
+): string[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const ancestors = new Map<string, Set<string>>();
   const onStack = new Set<string>();
@@ -635,7 +708,9 @@ export function shapeProblems(nodes: { id: string; needs: string[] }[]): string[
 
   for (const n of nodes) {
     const needs = n.needs.filter((x) => byId.has(x));
+    const keep = new Set(n.keepNeeds ?? []);
     for (const x of needs) {
+      if (keep.has(x) || globalKeepTargets.has(x)) continue;
       const via = needs.find((y) => y !== x && ancestors.get(y)?.has(x));
       if (via !== undefined) {
         problems.push(
@@ -653,6 +728,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
   const statusMarkdown = parseStatusSection(markdown);
   const statusHtml = statusMarkdown !== null ? renderStatusMarkdown(statusMarkdown) : null;
   const declaredPhases = parsePhases(markdown);
+  const declaredGates = parseGateNodes(markdown);
   const planRows = parsePlan(markdown);
   const subRows = parseSubPlan(markdown);
   const completionEntries = parseCompletionLog(markdown);
@@ -706,11 +782,25 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
     }
   }
 
+  const gateSet = new Set<string>();
+  for (const g of declaredGates) {
+    if (!rowById.has(g)) {
+      problems.push(`UNKNOWN GATE NODE: ${g} does not match any item in ## Items by level`);
+      continue;
+    }
+    gateSet.add(g);
+  }
+
   const validNeedsOf = (r: PlanRow) => r.needs.filter((n) => n !== r.id && rowById.has(n));
-  const macroShape = shapeProblems(uniqueRows.map((r) => ({ id: r.id, needs: validNeedsOf(r) })));
+  const validPinnedOf = (r: PlanRow) => r.pinnedNeeds.filter((n) => n !== r.id && rowById.has(n));
+  const macroShape = shapeProblems(
+    uniqueRows.map((r) => ({ id: r.id, needs: validNeedsOf(r), keepNeeds: validPinnedOf(r) })),
+    gateSet,
+  );
   problems.push(...macroShape);
 
-  // Flag macro edges that skip one or more intermediate declared phases.
+  // Flag macro edges that skip one or more intermediate declared phases
+  // (exempting edges explicitly pinned with `!` or targeting a declared gate node).
   if (declaredOrder.length > 0) {
     const phaseIndex = new Map<string, number>();
     for (let i = 0; i < declaredOrder.length; i++) phaseIndex.set(declaredOrder[i], i);
@@ -718,7 +808,9 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
       const phaseB = phaseOf(r.id, declaredPhases);
       const idxB = phaseIndex.get(phaseB);
       if (idxB === undefined) continue;
+      const pinned = new Set(validPinnedOf(r));
       for (const need of validNeedsOf(r)) {
+        if (gateSet.has(need) || pinned.has(need)) continue;
         const phaseA = phaseOf(need, declaredPhases);
         const idxA = phaseIndex.get(phaseA);
         if (idxA !== undefined && idxB > idxA + 1) {
@@ -776,7 +868,9 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
       files: r.files,
       size: r.size,
       hard: r.hard,
+      gate: gateSet.has(r.id),
       needs: validNeeds,
+      pinnedNeeds: validPinnedOf(r),
       dependents: dependentsMap.get(r.id) ?? [],
       state,
       ready: state === "unstarted" && validNeeds.every((n) => statusById.get(n) === "done"),
@@ -870,6 +964,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
       list.map((s) => ({
         id: s.id,
         needs: s.needs.filter((need) => need !== s.id && subIds.has(need)),
+        keepNeeds: s.pinnedNeeds.filter((need) => need !== s.id && subIds.has(need)),
       })),
     );
     for (const p of localShape) problems.push(`SUBDAG (${parentId}) ${p}`);
@@ -915,6 +1010,7 @@ export function buildPlanState(markdown: string, titleOverride = ""): PlanGraphS
         owner: meta.owner,
         files: s.files,
         needs: validNeeds,
+        pinnedNeeds: s.pinnedNeeds.filter((need) => need !== s.id && subIds.has(need)),
         dependents: subDependents.get(s.id) ?? [],
         state: st,
         ready: st === "unstarted" && validNeeds.every((need) => subState.get(need) === "done"),

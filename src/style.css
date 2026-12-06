@@ -299,6 +299,7 @@ svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: no
   vector-effect: non-scaling-stroke; transition: opacity .15s;
 }
 .edge.met { stroke: var(--edge-met); }
+.edge.pinned { stroke-dasharray: 9 6; }
 .edge.lit-up { stroke: var(--lit-up); stroke-width: 4.5; opacity: 1; }
 .edge.lit-down { stroke: var(--lit-down); stroke-width: 4.5; opacity: 1; }
 .edge.lit-direct { stroke-width: 5.5; }
@@ -354,6 +355,16 @@ svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: no
 
 .size, .hard { font-size: 13px; font-weight: 700; color: var(--dim); flex: none; }
 .hard { color: var(--bad); }
+.gate {
+  font: 700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase; letter-spacing: 0.03em;
+  padding: 2px 7px; border-radius: 999px; flex: none;
+  background: var(--verify-bg); color: var(--verify-fg); border: 1px solid var(--verify-line);
+}
+.jump-pin {
+  margin-left: 4px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.03em;
+  opacity: 0.85; font-weight: 800;
+}
 .sub-count {
   font: 700 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
   padding: 2px 7px; border-radius: 999px;
@@ -389,6 +400,7 @@ svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: no
   transition: opacity .12s, stroke .12s;
 }
 .sub-edge.met { stroke: var(--edge-met); }
+.sub-edge.pinned { stroke-dasharray: 6 4; }
 .sub-edge.sub-lit-up { stroke: var(--lit-up); stroke-width: 3; opacity: 1; }
 .sub-edge.sub-lit-down { stroke: var(--lit-down); stroke-width: 3; opacity: 1; }
 .sub-edge.sub-dim { opacity: 0.16; }

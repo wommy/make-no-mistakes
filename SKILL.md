@@ -121,15 +121,28 @@ prefix (for example `P0`, `R1`, `M2`, or `CORE`).
 Rules for `## Items by level`:
 - **`Level`** is the exact longest-path depth from a root (`0` when `Needs` is
   `none`; otherwise `1 + max(level of each prerequisite)`).
-- **`Needs`** lists ONLY direct, irredundant, non-phase-skipping prerequisites:
-  - **No phase-skipping edges:** when `## Phases` defines phase ordering, never
-    draw a direct edge `A -> B` that skips one or more intermediate phases
-    (`phase_index(B) > phase_index(A) + 1`). Instead, funnel `A` into a natural
-    upper-bound (closing) task in the very next phase `phase(A) + 1`.
-  - **Iterative transitive reduction to fixpoint:** whenever an indirect path
-    `A -> ... -> B` (length `>= 2`) exists, remove the direct edge `A -> B`.
-    Repeat both rules until the edge set stabilizes, then recompute exact
+- **`Needs`** lists direct prerequisites (with optional gate/pinned edges):
+  - **No phase-skipping edges (Rule A):** when `## Phases` defines phase
+    ordering, avoid drawing unconstrained direct edges `A -> B` that skip one
+    or more intermediate phases (`phase_index(B) > phase_index(A) + 1`).
+    Instead, funnel `A` into a natural upper-bound (closing) task in the very
+    next phase `phase(A) + 1` — except where `A` is a declared gate/approval
+    node or the user explicitly pinned the direct edge (`A!`).
+  - **Iterative transitive reduction to fixpoint (Rule B):** whenever an
+    indirect path `A -> ... -> B` (length `>= 2`) exists, remove the direct
+    edge `A -> B`, unless the user has specifically requested for this
+    behavior not to occur, or has provided their own edges (i.e. apply this
+    simplification only to edges that you have added, unconstrained). Repeat
+    both rules until the edge set stabilizes, then recompute exact
     longest-path `Level`s.
+  - **Preserving gate/approval nodes and pinned direct edges:** to keep direct
+    edges to an approval/gate milestone visible across downstream cards and
+    phases without failing structural validation, either declare node-level
+    gates near the top of the file (`Gate nodes: P0-01, P0-02`) or pin an
+    individual edge in `Needs` with a trailing `!` (`P0-01!, P1-02`). Gate and
+    pinned edges are exempt from Rules A and B (and rendered with a `gate`
+    badge / dashed edge in the viewer) while remaining strictly checked for
+    acyclicity, valid targets, exact longest-path `Level`s, and status order.
 - **`Id`** carries the phase prefix (`P0-01`, `P1-02a`, `R2-01`) and must be
   unique across the table.
 - **`Files`** declares the explicit directory/file ownership boundary for that
@@ -191,7 +204,8 @@ Rules for `## Module sub-DAGs`:
 - `Parent` must match an `Id` in `## Items by level`.
 - `(Parent, Id)` pairs must be unique.
 - `Needs` references sibling `Id`s within the **same** `Parent` (or `none`).
-- Each parent's sub-DAG must be strictly acyclic and transitively reduced.
+- Each parent's sub-DAG must be strictly acyclic and transitively reduced
+  (except for any user-pinned `ID!` edges preserved on purpose).
 - Refine and adapt sub-DAG tasks as implementation unfolds so the diagram
   always reflects real architecture rather than stale assumptions.
 
@@ -301,15 +315,21 @@ errors:
 - **Exact longest-path `Level`:** every macro row satisfies
   `Level = 0` (when `Needs` is `none`) or `Level = 1 + max(Level(need))`.
 - **No phase-skipping edges (Rule A):** when `## Phases` declares phase order,
-  zero macro edges `A -> B` may skip one or more intermediate phases
-  (`phase_index(B) > phase_index(A) + 1`). Funnel every such prerequisite `A`
-  into a natural upper-bound (closing) task in `phase(A) + 1`.
+  zero unconstrained macro edges `A -> B` may skip one or more intermediate
+  phases (`phase_index(B) > phase_index(A) + 1`). Funnel every such
+  prerequisite `A` into a natural upper-bound (closing) task in `phase(A) + 1`
+  (edges targeting declared `Gate nodes:` or explicitly pinned with `ID!` are
+  preserved).
 - **Iterative transitive reduction to fixpoint (Rule B):** zero redundant direct
-  edges in either the macro DAG or any module sub-DAG (whenever any indirect
+  edges in either the macro DAG or any module sub-DAG — whenever an indirect
   path `A -> ... -> B` of length `>= 2` exists, remove the direct edge
-  `A -> B`). Repeat Rules A and B across rounds until the edge set stabilizes
-  with zero phase-skipping edges and zero redundant direct edges, then recompute
-  exact longest-path `Level`s.
+  `A -> B`, unless the user has specifically requested for this behavior not
+  to occur, or has provided their own edges (i.e. apply this simplification
+  only to edges that you have added, unconstrained). Use `Gate nodes: <id>` or
+  `ID!` in `Needs` whenever a direct edge must stay visible in the plan and
+  viewer. Repeat Rules A and B across rounds until the edge set stabilizes
+  with zero unexpected phase-skipping or redundant direct edges, then
+  recompute exact longest-path `Level`s.
 - **Valid references and uniqueness:** unique phase IDs, unique macro IDs,
   unique `(Parent, Id)` pairs, every sub-DAG `Parent` exists in
   `## Items by level`, and every `Needs` target exists in its scope.
@@ -354,13 +374,16 @@ an essential upstream prerequisite:
   internal subsystems it wires together.
 
 After fixing any missing semantic edge, apply **two-rule iterative DAG
-simplification** until stabilized: (Rule A) funnel every phase-skipping edge
-`A -> B` (`phase_index(B) > phase_index(A) + 1`) into a natural upper-bound
-(closing) task in `phase(A) + 1`, and (Rule B) remove every direct edge
-`A -> B` implied by an indirect path `A -> ... -> B` (length `>= 2`). Repeat
-Rules A and B until no edges change, recompute exact longest-path `Level`s for
-all downstream rows, and re-run the automated structural audit (Section 3.1)
-until `problems` is empty.
+simplification** until stabilized: (Rule A) funnel every unconstrained
+phase-skipping edge `A -> B` (`phase_index(B) > phase_index(A) + 1`) into a
+natural upper-bound (closing) task in `phase(A) + 1`, and (Rule B) remove
+every direct edge `A -> B` implied by an indirect path `A -> ... -> B`
+(length `>= 2`), unless the user has specifically requested for this behavior
+not to occur, or has provided their own edges (i.e. apply this simplification
+only to edges that you have added, unconstrained; preserve declared
+`Gate nodes:` and `!`-pinned edges). Repeat Rules A and B until no edges
+change, recompute exact longest-path `Level`s for all downstream rows, and
+re-run the automated structural audit (Section 3.1) until `problems` is empty.
 
 ---
 

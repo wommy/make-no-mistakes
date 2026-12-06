@@ -18,14 +18,15 @@ import {
 type NodeState = "unstarted" | "active" | "verifying" | "verified" | "done" | "waiting" | "blocked";
 interface SubNode {
   parent: string; id: string; title: string; cleanTitle: string; short: string;
-  owner: string; files: string[]; needs: string[]; dependents: string[];
+  owner: string; files: string[]; needs: string[]; pinnedNeeds?: string[]; dependents: string[];
   state: NodeState; ready: boolean;
 }
 interface SubEdge { from: string; to: string }
 interface Node {
   id: string; level: number; title: string; cleanTitle: string; short: string;
   phase: string; owner: string; files: string[]; size: string; hard: boolean;
-  needs: string[]; dependents: string[]; state: NodeState; ready: boolean;
+  gate?: boolean;
+  needs: string[]; pinnedNeeds?: string[]; dependents: string[]; state: NodeState; ready: boolean;
   completedAt: string | null; completionOrder: number | null;
   completionMarkdown: string | null; completionHtml: string | null;
   subnodes: SubNode[]; subedges: SubEdge[];
@@ -1119,7 +1120,10 @@ function draw(l: Layout, s: State): void {
     path.dataset.from = e.from;
     path.dataset.to = e.to;
     const met = stateOf.get(e.from) === "done";
-    path.setAttribute("class", met ? "edge met" : "edge");
+    const fromNode = nodeById.get(e.from);
+    const toNode = nodeById.get(e.to);
+    const pinned = Boolean(fromNode?.gate || toNode?.pinnedNeeds?.includes(e.from));
+    path.setAttribute("class", `edge${met ? " met" : ""}${pinned ? " pinned" : ""}`);
     path.setAttribute("marker-end", met ? "url(#arrow-met)" : "url(#arrow-default)");
     edgeLayer.append(path);
   }
@@ -1258,6 +1262,11 @@ function fillHeaderRow(n: Node): HTMLElement {
     hard.title = "Hard: requires careful design and verification";
     head.append(hard);
   }
+  if (n.gate) {
+    const gate = el("span", "gate", "gate");
+    gate.title = "Gate / approval node — direct edges to this node are preserved under transitive reduction";
+    head.append(gate);
+  }
   if (n.subnodes.length > 0) {
     const doneSubs = n.subnodes.filter((s) => s.state === "done").length;
     const pill = el("span", "sub-count", `${doneSubs}/${n.subnodes.length} mods`);
@@ -1307,13 +1316,14 @@ function fill(card: HTMLElement, n: Node, sublayout?: SubLayout): void {
     );
     subSvg.append(defs);
 
-    const subState = new Map(n.subnodes.map((s) => [s.id, s.state]));
+    const subById = new Map(n.subnodes.map((s) => [s.id, s]));
     for (const e of sublayout.edges) {
       if (e.points.length < 2) continue;
-      const met = subState.get(e.from) === "done";
+      const met = subById.get(e.from)?.state === "done";
+      const pinned = Boolean(subById.get(e.to)?.pinnedNeeds?.includes(e.from));
       const path = svgEl("path", {
         d: smoothPath(e.points),
-        class: met ? "sub-edge met" : "sub-edge",
+        class: `sub-edge${met ? " met" : ""}${pinned ? " pinned" : ""}`,
         "marker-end": met ? `url(#${prefix}-met)` : `url(#${prefix}-default)`,
       });
       path.dataset.from = e.from;
@@ -1830,12 +1840,17 @@ function render(s: State): void {
   else if (selected) showDetail(selected);
 }
 
-function makeJumpChip(id: string): HTMLButtonElement {
+function makeJumpChip(id: string, badge?: string): HTMLButtonElement {
   const target = nodeById.get(id);
   const st = target ? effectiveStatus(target) : "unstarted";
-  const b = el("button", `jump-chip ${st}`, id);
+  const b = el("button", `jump-chip ${st}`);
   b.type = "button";
-  if (target) b.title = target.cleanTitle || target.title;
+  b.append(document.createTextNode(id));
+  if (badge) b.append(el("span", "jump-pin", badge));
+  if (target) {
+    const note = badge ? ` [${badge}]` : "";
+    b.title = `${target.cleanTitle || target.title}${note}`;
+  }
   b.addEventListener("click", () => {
     select(id);
     const deps = target ? [...target.needs, ...target.dependents] : [];
@@ -1844,11 +1859,13 @@ function makeJumpChip(id: string): HTMLButtonElement {
   return b;
 }
 
-function makeSubJumpChip(parentId: string, sn: SubNode): HTMLButtonElement {
+function makeSubJumpChip(parentId: string, sn: SubNode, badge?: string): HTMLButtonElement {
   const st = effectiveStatus(sn);
-  const b = el("button", `jump-chip ${st}`, sn.id);
+  const b = el("button", `jump-chip ${st}`);
   b.type = "button";
-  b.title = `${sn.id}: ${sn.cleanTitle || sn.title}`;
+  b.append(document.createTextNode(sn.id));
+  if (badge) b.append(el("span", "jump-pin", badge));
+  b.title = `${sn.id}: ${sn.cleanTitle || sn.title}${badge ? ` [${badge}]` : ""}`;
   b.addEventListener("click", () => {
     selectSub(parentId, sn.id);
     fit([parentId], 1.15);
@@ -1950,9 +1967,10 @@ function showSubDetail(parentId: string, subId: string): void {
     const up = el("div", "detail-group");
     up.append(el("span", "group-label", `Intra-box prerequisites (${sn.needs.length}):`));
     const pills = el("div", "pill-list");
+    const pinnedSet = new Set(sn.pinnedNeeds ?? []);
     for (const req of sn.needs) {
       const target = subMap.get(req);
-      if (target) pills.append(makeSubJumpChip(parent.id, target));
+      if (target) pills.append(makeSubJumpChip(parent.id, target, pinnedSet.has(req) ? "pinned" : undefined));
     }
     up.append(pills);
     detail.append(up);
@@ -1982,6 +2000,11 @@ function showDetail(id: string): void {
   if (n.phase) {
     const pInfo = current?.summary.phases.find((p) => p.id === n.phase);
     heading.append(el("span", "phase-tag", pInfo ? `${pInfo.id} · ${pInfo.name}` : n.phase));
+  }
+  if (n.gate) {
+    const gTag = el("span", "gate", "gate");
+    gTag.title = "Gate / approval node — direct edges to this node are preserved under transitive reduction";
+    heading.append(gTag);
   }
   const stKey = effectiveStatus(n);
   const actions = el("div", "detail-actions");
@@ -2036,7 +2059,12 @@ function showDetail(id: string): void {
     const up = el("div", "detail-group");
     up.append(el("span", "group-label", `Prerequisites (${n.needs.length}):`));
     const pills = el("div", "pill-list");
-    for (const req of n.needs) pills.append(makeJumpChip(req));
+    const pinnedSet = new Set(n.pinnedNeeds ?? []);
+    for (const req of n.needs) {
+      const reqNode = nodeById.get(req);
+      const badge = reqNode?.gate ? "gate" : pinnedSet.has(req) ? "pinned" : undefined;
+      pills.append(makeJumpChip(req, badge));
+    }
     up.append(pills);
     detail.append(up);
   }
