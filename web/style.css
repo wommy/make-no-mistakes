@@ -247,14 +247,6 @@ svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: no
 .phase-band.has-live { fill: var(--band-live); stroke: var(--verify-line); stroke-opacity: 0.7; }
 .phase-band.all-done { fill: var(--band-done); stroke: var(--done-line); stroke-opacity: 0.7; }
 
-.phase-band-hdr-group { pointer-events: auto; cursor: pointer; }
-.phase-band-hdr-group:hover .phase-band-hdr { filter: brightness(0.95); }
-@media (prefers-color-scheme: dark) {
-  .phase-band-hdr-group:hover .phase-band-hdr { filter: brightness(1.22); }
-}
-.phase-band-hdr-group.active-filter .phase-band-hdr {
-  stroke: var(--lit-up); stroke-width: 3; vector-effect: non-scaling-stroke;
-}
 .phase-band-hdr { stroke: none; }
 .phase-band-hdr.even { fill: var(--band-hdr-even); }
 .phase-band-hdr.odd { fill: var(--band-hdr-odd); }

@@ -220,7 +220,7 @@ for (const [action, desc] of [
   ["Click goal or sub-task card", "Inspect details, files, and jump chips"],
   ["Double-click any card", "Zoom and focus that goal or sub-task"],
   ["Hover any card", "Highlight upstream (blue) and downstream (teal) dependency cones"],
-  ["Click phase band or top bar", "Filter and frame that phase, goal, or sub-task"],
+  ["Click top progress bar", "Filter by phase or jump to a goal or sub-task"],
 ]) {
   const li = el("li");
   li.append(el("strong", "", action), document.createTextNode(` — ${desc}`));
@@ -388,14 +388,6 @@ stage.addEventListener("pointerup", (ev) => {
   const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id);
   if (hit) {
     select(hit.dataset.id ?? null);
-    return;
-  }
-  const bandHit = hits.find(
-    (e) => e instanceof Element && e.getAttribute("data-band-phase"),
-  );
-  if (bandHit) {
-    const pid = bandHit.getAttribute("data-band-phase");
-    if (pid) togglePhaseFilter(pid);
     return;
   }
   select(null);
@@ -593,9 +585,6 @@ function updateFilterChips() {
   for (const [k, btn] of legendButtons) btn.classList.toggle("active-filter", statusFilter === k);
   for (const cell of hierProgress.querySelectorAll(".hier-cell.phase")) {
     cell.classList.toggle("active-filter", phaseFilter === cell.dataset.phase);
-  }
-  for (const grp of bandLayer.querySelectorAll(".phase-band-hdr-group")) {
-    grp.classList.toggle("active-filter", phaseFilter === grp.getAttribute("data-band-phase"));
   }
   for (const cell of hierProgress.querySelectorAll(".hier-cell.goal")) {
     cell.classList.toggle("selected", selected === cell.dataset.id && !selectedSub);
@@ -954,12 +943,6 @@ function drawBands(l, s) {
     });
 
     const hdrH = band.headerH;
-    const hdrGroup = svgEl("g", {
-      class: `phase-band-hdr-group${phaseFilter === p.id ? " active-filter" : ""}`,
-      "data-band-phase": p.id,
-    });
-    const hdrTitle = svgEl("title");
-    hdrTitle.textContent = `Click to filter & focus phase ${p.id} · ${p.name}`;
     const hdrBg = svgEl("rect", {
       x: String(padX + 1),
       y: String(band.y + 1),
@@ -967,7 +950,6 @@ function drawBands(l, s) {
       height: String(hdrH),
       rx: "15",
       class: `phase-band-hdr ${parity}${statusCls}`,
-      "data-band-phase": p.id,
     });
 
     const sep = svgEl("line", {
@@ -1021,8 +1003,7 @@ function drawBands(l, s) {
     });
     metaTxt.textContent = countsTxt.join(compactHdr ? " · " : "  ·  ");
 
-    hdrGroup.append(hdrTitle, hdrBg, badgeBg, badgeTxt, titleTxt, metaTxt);
-    bandLayer.append(rect, hdrGroup, sep);
+    bandLayer.append(rect, hdrBg, sep, badgeBg, badgeTxt, titleTxt, metaTxt);
     idx++;
   }
 }

@@ -95,7 +95,7 @@ Open `http://127.0.0.1:4317/` in your browser.
 - **Fit all** (`0`) centers the entire DAG after panning or zooming, without clearing the search or filters.
 - **Focus active** (`a`) takes you to active work in the selected goal, or the first goal with active work in plan order. It centers the active task when expanded (unless you selected the active goal itself), and the containing goal when compact. The button is disabled when nothing is active.
 - **Focus live** (`l`) keeps the wider overview of active, verifying, verified, and ready goals with their neighbors.
-- **Zoom readout & controls** (`−`, clickable `100%`, `+`), **Search match stepping** (`◀` / `▶`, `Fit matches`, removable filter pills), **double-click card to focus**, **clickable phase band headers & task progress bar cells**, **Inspector `Focus` / `Copy ID`**, and a discoverable **`? Help`** controls/shortcuts guide keep every action visible and intuitive.
+- **Zoom readout & controls** (`−`, clickable `100%`, `+`), **Search match stepping** (`◀` / `▶`, `Fit matches`, removable filter pills), **double-click card to focus**, **clickable goal & task progress bar cells**, **Inspector `Focus` / `Copy ID`**, and a discoverable **`? Help`** controls/shortcuts guide keep every action visible and intuitive.
 
 To run detached in the background:
 
