@@ -1,7 +1,8 @@
 // World-space bounds are independent of the current pan and zoom.
 export interface Bounds { left: number; right: number; top: number; bottom: number }
 export const MIN_ZOOM = 0.05;
-interface View { x: number; y: number; k: number }
+export const MAX_ZOOM = 3.5;
+export interface View { x: number; y: number; k: number }
 
 export function fitView(
   bounds: Bounds,
@@ -22,8 +23,25 @@ export function fitView(
 }
 
 export function zoomView(view: View, cx: number, cy: number, factor: number, minZoom: number): View {
-  const k = Math.max(minZoom, Math.min(3.5, view.k * factor));
+  const k = Math.max(minZoom, Math.min(MAX_ZOOM, view.k * factor));
   return { x: cx - (cx - view.x) * (k / view.k), y: cy - (cy - view.y) * (k / view.k), k };
+}
+
+export function zoomToScale(view: View, cx: number, cy: number, targetScale: number, minZoom: number): View {
+  if (view.k <= 0) return { x: view.x, y: view.y, k: Math.max(minZoom, Math.min(MAX_ZOOM, targetScale)) };
+  return zoomView(view, cx, cy, targetScale / view.k, minZoom);
+}
+
+export function formatZoomPercent(k: number): string {
+  return `${Math.max(1, Math.round(k * 100))}%`;
+}
+
+export function cycleIndex(currentIndex: number, length: number, delta: number): number {
+  if (length <= 0) return -1;
+  if (currentIndex < 0 || currentIndex >= length) {
+    return delta >= 0 ? 0 : length - 1;
+  }
+  return (currentIndex + (delta % length) + length) % length;
 }
 
 interface Goal {

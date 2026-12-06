@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { activeTarget, fitView, zoomView } from "./viewport.ts";
+import {
+  activeTarget,
+  cycleIndex,
+  fitView,
+  formatZoomPercent,
+  zoomToScale,
+  zoomView,
+} from "./viewport.ts";
 
 describe("viewport navigation", () => {
   it("centers a distant box in the available canvas with padding", () => {
@@ -57,5 +64,17 @@ describe("active work", () => {
     assert.deepEqual(activeTarget(goals, new Set(["B"]), "A", "a"), { goal: "B", task: "b1" });
     assert.equal(activeTarget(goals, new Set(["ready", "checking"]), null), null);
     assert.equal(activeTarget([], placed, null), null);
+  });
+
+  it("formats zoom percentages, resets scale about center, and cycles search/list indices", () => {
+    assert.equal(formatZoomPercent(1), "100%");
+    assert.equal(formatZoomPercent(0.846), "85%");
+    assert.equal(formatZoomPercent(0.002), "1%");
+    assert.deepEqual(zoomToScale({ x: 100, y: 50, k: 0.5 }, 200, 150, 1.0, 0.05), { x: 0, y: -50, k: 1 });
+    assert.equal(cycleIndex(-1, 0, 1), -1);
+    assert.equal(cycleIndex(-1, 3, 1), 0);
+    assert.equal(cycleIndex(-1, 3, -1), 2);
+    assert.equal(cycleIndex(2, 3, 1), 0);
+    assert.equal(cycleIndex(0, 3, -1), 2);
   });
 });

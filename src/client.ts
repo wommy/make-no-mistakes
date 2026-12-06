@@ -4,7 +4,16 @@
 // bold macro edges and arrowheads, hover/click transitive dependency cones,
 // search/filters, and an interactive Inspector + Live Queue sidebar.
 
-import { activeTarget, type Bounds, fitView, MIN_ZOOM, zoomView } from "./viewport.js";
+import {
+  activeTarget,
+  type Bounds,
+  cycleIndex,
+  fitView,
+  formatZoomPercent,
+  MIN_ZOOM,
+  zoomToScale,
+  zoomView,
+} from "./viewport.js";
 
 type NodeState = "unstarted" | "active" | "verifying" | "verified" | "done" | "waiting" | "blocked";
 interface SubNode {
@@ -142,25 +151,41 @@ function smoothPath(pts: Point[]): string {
 const top = el("header");
 const rowMain = el("div", "hdr-row hdr-main");
 const brand = el("div", "brand");
+const liveDot = el("span", "live-dot connecting");
+liveDot.title = "Connecting to live DAG server…";
 const titleEl = el("h1", "", "Project Plan DAG");
 const waveBadge = el("span", "wave-badge");
 const problemBtn = el("button", "problem-pill");
 problemBtn.type = "button";
 problemBtn.style.display = "none";
 problemBtn.addEventListener("click", () => showProblems());
-brand.append(titleEl, waveBadge, problemBtn);
+brand.append(liveDot, titleEl, waveBadge, problemBtn);
 
 const counts = el("div", "counts");
 const machine = el("div", "machine");
 
+const searchWrap = el("div", "search-wrap");
 const search = el("input");
 search.type = "search";
-search.placeholder = "Find id, module, owner, file…";
+search.placeholder = "Find id, module, owner, file… (/)";
 search.setAttribute("aria-label", "Find a node or module");
+const searchMeta = el("div", "search-nav");
+searchMeta.style.display = "none";
+const searchCount = el("span", "search-count");
+const searchPrevBtn = el("button", "search-step", "◀");
+searchPrevBtn.type = "button";
+searchPrevBtn.title = "Previous match ([)";
+searchPrevBtn.setAttribute("aria-label", "Previous match");
+const searchNextBtn = el("button", "search-step", "▶");
+searchNextBtn.type = "button";
+searchNextBtn.title = "Next match (])";
+searchNextBtn.setAttribute("aria-label", "Next match");
+searchMeta.append(searchCount, searchPrevBtn, searchNextBtn);
+searchWrap.append(search, searchMeta);
 
 const tools = el("div", "tools");
-function button(label: string, help: string, act: () => void): HTMLButtonElement {
-  const b = el("button", "", label);
+function button(label: string, help: string, act: () => void, cls = ""): HTMLButtonElement {
+  const b = el("button", cls, label);
   b.type = "button";
   b.title = help;
   b.addEventListener("click", act);
@@ -168,7 +193,7 @@ function button(label: string, help: string, act: () => void): HTMLButtonElement
   return b;
 }
 
-rowMain.append(brand, counts, search, tools, machine);
+rowMain.append(brand, counts, searchWrap, tools, machine);
 
 const rowHierarchy = el("div", "hdr-row hdr-hierarchy");
 const hierProgress = el("div", "hier-progress");
@@ -205,14 +230,100 @@ const bandLayer = svgEl("g", { class: "bands" });
 const edgeLayer = svgEl("g", { class: "edges" });
 const nodeLayer = el("div", "nodes");
 world.append(svg, nodeLayer);
-stage.append(world);
+
+// Subtle, discoverable canvas gesture bar (dismissible per browser session).
+const canvasHint = el("div", "canvas-hint");
+const hintText = el(
+  "span",
+  "",
+  "Drag to pan · Scroll to zoom · Click card to inspect · Double-click to focus · Hover for dependency cone",
+);
+const hintHelpBtn = el("button", "hint-action", "Shortcuts (?)");
+hintHelpBtn.type = "button";
+const hintCloseBtn = el("button", "hint-close", "×");
+hintCloseBtn.type = "button";
+hintCloseBtn.title = "Hide tip";
+hintCloseBtn.setAttribute("aria-label", "Hide tip");
+canvasHint.append(hintText, hintHelpBtn, hintCloseBtn);
+canvasHint.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+canvasHint.addEventListener("pointerup", (ev) => ev.stopPropagation());
+try {
+  if (sessionStorage.getItem("mnm-hide-hint") === "1") canvasHint.style.display = "none";
+} catch {
+  // Ignore storage restrictions.
+}
+hintCloseBtn.addEventListener("click", () => {
+  canvasHint.style.display = "none";
+  try {
+    sessionStorage.setItem("mnm-hide-hint", "1");
+  } catch {
+    // Ignore storage restrictions.
+  }
+});
+
+// Interactive Help & Shortcuts modal dialog.
+const helpBackdrop = el("div", "help-backdrop");
+helpBackdrop.hidden = true;
+const helpDialog = el("div", "help-dialog");
+helpDialog.setAttribute("role", "dialog");
+helpDialog.setAttribute("aria-modal", "true");
+helpDialog.setAttribute("aria-label", "Viewer controls and keyboard shortcuts");
+const helpHead = el("div", "help-head");
+const helpCloseBtn = el("button", "detail-close", "×");
+helpCloseBtn.type = "button";
+helpCloseBtn.title = "Close help (Esc)";
+helpCloseBtn.setAttribute("aria-label", "Close help");
+helpHead.append(el("h2", "", "Controls & Shortcuts"), helpCloseBtn);
+const helpBody = el("div", "help-body");
+const gesturesSec = el("div", "help-section");
+gesturesSec.append(el("h3", "", "Canvas & Navigation"));
+const gesturesList = el("ul", "help-list");
+for (const [action, desc] of [
+  ["Drag canvas", "Pan around the DAG"],
+  ["Scroll wheel / pinch", "Zoom smoothly around the cursor"],
+  ["Click goal or sub-task card", "Inspect details, files, and jump chips"],
+  ["Double-click any card", "Zoom and focus that goal or sub-task"],
+  ["Hover any card", "Highlight upstream (blue) and downstream (teal) dependency cones"],
+  ["Click phase band or top bar", "Filter and frame that phase, goal, or sub-task"],
+]) {
+  const li = el("li");
+  li.append(el("strong", "", action), document.createTextNode(` — ${desc}`));
+  gesturesList.append(li);
+}
+gesturesSec.append(gesturesList);
+
+const keysSec = el("div", "help-section");
+keysSec.append(el("h3", "", "Keyboard Shortcuts"));
+const keysGrid = el("div", "help-keys");
+for (const [key, desc] of [
+  ["/", "Focus search box"],
+  ["0", "Fit entire DAG (Fit all)"],
+  ["1", "Reset zoom to 100%"],
+  ["+ / -", "Zoom in / Zoom out"],
+  ["a", "Focus active work"],
+  ["l", "Focus live frontier"],
+  ["s", "Toggle Sub-DAGs (On / Compact)"],
+  ["[ / ]", "Previous / Next matching or active goal"],
+  ["Esc", "Close help, clear selection, or clear search"],
+  ["?", "Open or close this help guide"],
+]) {
+  const row = el("div", "help-key-row");
+  row.append(el("kbd", "", key), el("span", "", desc));
+  keysGrid.append(row);
+}
+keysSec.append(keysGrid);
+helpBody.append(gesturesSec, keysSec);
+helpDialog.append(helpHead, helpBody);
+helpBackdrop.append(helpDialog);
+
+stage.append(world, canvasHint);
 
 const side = el("aside");
 const detail = el("section", "detail");
 const statusBox = el("section", "status-panel");
 const queueBox = el("section", "log");
 side.append(detail, statusBox, queueBox);
-document.body.append(top, stage, side);
+document.body.append(top, stage, side, helpBackdrop);
 
 let current: State | null = null;
 let pageTitle = "Project Plan DAG";
@@ -237,8 +348,11 @@ const cards = new Map<string, HTMLElement>();
 const filledFrom = new Map<string, string>();
 let lastLayout: Layout | null = null;
 
+let zoomLabelBtn: HTMLButtonElement | null = null;
+
 function applyView(): void {
   world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
+  if (zoomLabelBtn) zoomLabelBtn.textContent = formatZoomPercent(view.k);
 }
 
 function frame(bounds: Bounds, maxZoom?: number): void {
@@ -306,6 +420,7 @@ stage.addEventListener("wheel", (ev) => {
 
 let drag: { x: number; y: number } | null = null;
 stage.addEventListener("pointerdown", (ev) => {
+  if (ev.button !== 0) return;
   drag = { x: ev.clientX, y: ev.clientY };
   stage.setPointerCapture(ev.pointerId);
 });
@@ -320,7 +435,11 @@ stage.addEventListener("pointerup", (ev) => {
   const d = drag;
   drag = null;
   const near = d !== null && Math.abs(ev.clientX - d.x) < 3 && Math.abs(ev.clientY - d.y) < 3;
-  stage.releasePointerCapture(ev.pointerId);
+  try {
+    stage.releasePointerCapture(ev.pointerId);
+  } catch {
+    // Ignore if capture was not acquired.
+  }
   if (!near) return;
   const hits = document.elementsFromPoint(ev.clientX, ev.clientY);
   const subHit = hits.find(
@@ -331,7 +450,37 @@ stage.addEventListener("pointerup", (ev) => {
     return;
   }
   const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id) as HTMLElement | undefined;
-  select(hit?.dataset.id ?? null);
+  if (hit) {
+    select(hit.dataset.id ?? null);
+    return;
+  }
+  const bandHit = hits.find(
+    (e) => e instanceof Element && e.getAttribute("data-band-phase"),
+  );
+  if (bandHit) {
+    const pid = bandHit.getAttribute("data-band-phase");
+    if (pid) togglePhaseFilter(pid);
+    return;
+  }
+  select(null);
+});
+stage.addEventListener("dblclick", (ev) => {
+  const hits = document.elementsFromPoint(ev.clientX, ev.clientY);
+  const subHit = hits.find(
+    (e) => e instanceof HTMLElement && e.dataset.subid && e.dataset.parent,
+  ) as HTMLElement | undefined;
+  if (subHit) {
+    const parentId = subHit.dataset.parent!;
+    const subId = subHit.dataset.subid!;
+    selectSub(parentId, subId);
+    focusTarget(parentId, subId);
+    return;
+  }
+  const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id) as HTMLElement | undefined;
+  if (hit?.dataset.id) {
+    select(hit.dataset.id);
+    focusTarget(hit.dataset.id);
+  }
 });
 
 function centerOf(): Point {
@@ -339,27 +488,72 @@ function centerOf(): Point {
   return { x: r.width / 2, y: r.height / 2 };
 }
 
-button("+", "Zoom in", () => { const c = centerOf(); zoomAt(c.x, c.y, 1.3); });
-button("−", "Zoom out", () => { const c = centerOf(); zoomAt(c.x, c.y, 1 / 1.3); });
-const fitAllBtn = button("Fit all", "Fit the entire DAG to the canvas without clearing filters", () => fit());
-const focusActiveBtn = button("Focus active", "Center active work in the selected goal, or the first active item in plan order", focusActive);
-fitAllBtn.disabled = focusActiveBtn.disabled = true;
-button("Focus live", "Focus active, verifying, verified, and ready items with neighbors", () => fit(focusIds(), 0.95));
-const subDagBtn = button("Sub-DAGs: On", "Toggle nested module sub-DAGs inside macro boxes", () => toggleSubDags());
-subDagBtn.classList.add("toggle-on");
-button("Reset", "Clear filters and search", () => resetFilters());
+const zoomGroup = el("div", "zoom-group");
+const zoomOutBtn = el("button", "zoom-btn", "−");
+zoomOutBtn.type = "button";
+zoomOutBtn.title = "Zoom out (-)";
+zoomOutBtn.setAttribute("aria-label", "Zoom out");
+zoomOutBtn.addEventListener("click", () => { const c = centerOf(); zoomAt(c.x, c.y, 1 / 1.3); });
 
-function focusActive(): void {
-  const target = current && activeTarget(current.nodes, positions, selected, selectedSub?.id);
-  if (!target) return;
-  const card = cards.get(target.goal);
-  const box = positions.get(target.goal);
+zoomLabelBtn = el("button", "zoom-readout", "100%");
+zoomLabelBtn.type = "button";
+zoomLabelBtn.title = "Reset zoom to 100% (1)";
+zoomLabelBtn.addEventListener("click", () => {
+  const c = centerOf();
+  view = zoomToScale(view, c.x, c.y, 1.0, minZoom);
+  applyView();
+});
+
+const zoomInBtn = el("button", "zoom-btn", "+");
+zoomInBtn.type = "button";
+zoomInBtn.title = "Zoom in (+)";
+zoomInBtn.setAttribute("aria-label", "Zoom in");
+zoomInBtn.addEventListener("click", () => { const c = centerOf(); zoomAt(c.x, c.y, 1.3); });
+
+zoomGroup.append(zoomOutBtn, zoomLabelBtn, zoomInBtn);
+tools.append(zoomGroup);
+
+const fitAllBtn = button("Fit all", "Fit the entire DAG to the canvas without clearing filters (0)", () => fit());
+const focusActiveBtn = button(
+  "Focus active",
+  "Center active work in the selected goal, or the first active item in plan order (a)",
+  focusActive,
+);
+fitAllBtn.disabled = focusActiveBtn.disabled = true;
+button("Focus live", "Focus active, verifying, verified, and ready items with neighbors (l)", () => fit(focusIds(), 0.95));
+const subDagBtn = button("Sub-DAGs: On", "Toggle nested module sub-DAGs inside macro boxes (s)", () => toggleSubDags());
+subDagBtn.classList.add("toggle-on");
+const resetBtn = button("Reset", "Clear search, filters, and selection", () => resetFilters());
+resetBtn.disabled = true;
+const helpBtn = button("? Help", "Show viewer controls and keyboard shortcuts (?)", () => toggleHelp(), "help-btn");
+
+function toggleHelp(force?: boolean): void {
+  const next = force ?? helpBackdrop.hidden;
+  helpBackdrop.hidden = !next;
+  helpBtn.classList.toggle("toggle-on", next);
+}
+hintHelpBtn.addEventListener("click", () => toggleHelp(true));
+helpCloseBtn.addEventListener("click", () => toggleHelp(false));
+helpBackdrop.addEventListener("click", (ev) => {
+  if (ev.target === helpBackdrop) toggleHelp(false);
+});
+
+function pulseElement(elem: HTMLElement | null | undefined): void {
+  if (!elem) return;
+  elem.classList.remove("focused-flash");
+  void elem.offsetWidth;
+  elem.classList.add("focused-flash");
+}
+
+function focusTarget(goalId: string, taskId?: string): void {
+  const card = cards.get(goalId);
+  const box = positions.get(goalId);
   if (!card || !box) return;
 
   // Anchor to the final world box, not the card's animated screen position during a relayout.
   let left = box.x - box.w / 2, top = box.y - box.h / 2;
   let width = box.w, height = box.h;
-  const task = target.task && card.querySelector<HTMLElement>(`.subnode[data-subid="${CSS.escape(target.task)}"]`);
+  const task = taskId && card.querySelector<HTMLElement>(`.subnode[data-subid="${CSS.escape(taskId)}"]`);
   if (task) {
     // Walk only the task's local offsets, including the borders of its containing blocks.
     // In compact mode no task box exists, so the visible goal represents its active work.
@@ -372,8 +566,18 @@ function focusActive(): void {
     }
     width = task.offsetWidth;
     height = task.offsetHeight;
+    frame({ left, top, right: left + width, bottom: top + height });
+    pulseElement(task);
+    return;
   }
   frame({ left, top, right: left + width, bottom: top + height });
+  pulseElement(card);
+}
+
+function focusActive(): void {
+  const target = current && activeTarget(current.nodes, positions, selected, selectedSub?.id);
+  if (!target) return;
+  focusTarget(target.goal, target.task);
 }
 
 function toggleSubDags(): void {
@@ -397,8 +601,13 @@ function resetFilters(): void {
   statusFilter = null;
   phaseFilter = null;
   search.value = "";
+  selected = null;
+  selectedSub = null;
+  for (const [, card] of cards) card.classList.remove("selected");
+  detail.replaceChildren();
   updateFilterChips();
   applyHighlightAndFilters();
+  if (current) renderLiveQueue(current);
   fit();
 }
 
@@ -422,26 +631,106 @@ function togglePhaseFilter(phase: string): void {
   }
 }
 
+function stepMatch(delta: number): void {
+  if (!current) return;
+  const q = search.value.trim();
+  const hasFilter = phaseFilter !== null || statusFilter !== null || q !== "";
+  const pool = hasFilter
+    ? matchingIds()
+    : current.nodes
+        .filter((n) => n.state === "active" || n.state === "verifying" || n.state === "verified" || n.ready)
+        .map((n) => n.id);
+  const candidates = pool.length > 0 ? pool : current.nodes.map((n) => n.id);
+  if (candidates.length === 0) return;
+  const curIdx = selected ? candidates.indexOf(selected) : -1;
+  const nextIdx = cycleIndex(curIdx, candidates.length, delta);
+  if (nextIdx < 0) return;
+  const nextId = candidates[nextIdx];
+  select(nextId);
+  focusTarget(nextId);
+}
+
+searchPrevBtn.addEventListener("click", () => stepMatch(-1));
+searchNextBtn.addEventListener("click", () => stepMatch(1));
+
 function updateFilterChips(): void {
   for (const [k, btn] of legendButtons) btn.classList.toggle("active-filter", statusFilter === k);
   for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.phase")) {
     cell.classList.toggle("active-filter", phaseFilter === cell.dataset.phase);
   }
-  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.goal")) {
-    cell.classList.toggle("selected", selected === cell.dataset.id);
+  for (const grp of bandLayer.querySelectorAll<SVGGElement>(".phase-band-hdr-group")) {
+    grp.classList.toggle("active-filter", phaseFilter === grp.getAttribute("data-band-phase"));
   }
+  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.goal")) {
+    cell.classList.toggle("selected", selected === cell.dataset.id && !selectedSub);
+  }
+  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.task")) {
+    cell.classList.toggle(
+      "selected",
+      selectedSub !== null && cell.dataset.parent === selectedSub.parent && cell.dataset.subid === selectedSub.id,
+    );
+  }
+
+  const q = search.value.trim();
+  const hasFilter = phaseFilter !== null || statusFilter !== null || q !== "";
+  const matches = hasFilter ? matchingIds() : [];
+  resetBtn.disabled = !hasFilter && selected === null && selectedSub === null;
+
+  if (q !== "" && current) {
+    searchMeta.style.display = "";
+    const curPos = selected ? matches.indexOf(selected) : -1;
+    searchCount.textContent = matches.length === 0
+      ? "0 matches"
+      : curPos >= 0
+        ? `${curPos + 1}/${matches.length}`
+        : `${matches.length} ${matches.length === 1 ? "match" : "matches"}`;
+    searchCount.classList.toggle("empty", matches.length === 0);
+    searchPrevBtn.disabled = searchNextBtn.disabled = matches.length === 0;
+  } else {
+    searchMeta.style.display = "none";
+  }
+
   filterStatus.replaceChildren();
   if (phaseFilter) {
     const pInfo = current?.summary.phases.find((p) => p.id === phaseFilter);
     const pill = el(
       "button",
-      "active-phase-pill",
+      "active-filter-pill",
       `Phase: ${phaseFilter}${pInfo && pInfo.name !== pInfo.id ? ` · ${pInfo.name}` : ""} ×`,
     );
     pill.type = "button";
     pill.title = "Clear phase filter";
     pill.addEventListener("click", () => togglePhaseFilter(phaseFilter!));
     filterStatus.append(pill);
+  }
+  if (statusFilter) {
+    const pill = el("button", "active-filter-pill", `Status: ${STATE_LABELS[statusFilter] ?? statusFilter} ×`);
+    pill.type = "button";
+    pill.title = "Clear status filter";
+    pill.addEventListener("click", () => toggleStatusFilter(statusFilter!));
+    filterStatus.append(pill);
+  }
+  if (q !== "") {
+    const pill = el("button", "active-filter-pill", `Search: “${q.length > 22 ? `${q.slice(0, 20)}…` : q}” ×`);
+    pill.type = "button";
+    pill.title = "Clear search query";
+    pill.addEventListener("click", () => {
+      search.value = "";
+      updateFilterChips();
+      applyHighlightAndFilters();
+    });
+    filterStatus.append(pill);
+  }
+  if (hasFilter && current) {
+    const summaryPill = el("span", "filter-match-count", `Showing ${matches.length}/${current.nodes.length}`);
+    filterStatus.append(summaryPill);
+    if (matches.length > 0) {
+      const fitMatchesBtn = el("button", "fit-matches-btn", "Fit matches");
+      fitMatchesBtn.type = "button";
+      fitMatchesBtn.title = "Zoom canvas to fit matching goals";
+      fitMatchesBtn.addEventListener("click", () => fit(matches));
+      filterStatus.append(fitMatchesBtn);
+    }
   }
 }
 
@@ -469,16 +758,89 @@ function matchingIds(): string[] {
   return current.nodes.filter((n) => matchesFilter(n, q)).map((n) => n.id);
 }
 
-search.addEventListener("input", () => applyHighlightAndFilters());
+search.addEventListener("input", () => {
+  updateFilterChips();
+  applyHighlightAndFilters();
+});
 search.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     search.value = "";
+    search.blur();
+    updateFilterChips();
     applyHighlightAndFilters();
     return;
   }
   if (ev.key !== "Enter") return;
   const ids = matchingIds();
-  if (ids.length > 0) fit(ids);
+  if (ids.length === 1) {
+    select(ids[0]);
+    focusTarget(ids[0]);
+  } else if (ids.length > 1) {
+    fit(ids);
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const target = ev.target as HTMLElement | null;
+  const inInput = target !== null && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+  if (ev.key === "Escape") {
+    if (!helpBackdrop.hidden) {
+      toggleHelp(false);
+      return;
+    }
+    if (inInput) return;
+    if (selected !== null || selectedSub !== null) {
+      select(null);
+      return;
+    }
+    if (statusFilter !== null || phaseFilter !== null || search.value.trim() !== "") {
+      resetFilters();
+    }
+    return;
+  }
+  if (inInput) return;
+  if (ev.key === "/") {
+    ev.preventDefault();
+    search.focus();
+    search.select();
+  } else if (ev.key === "?") {
+    ev.preventDefault();
+    toggleHelp();
+  } else if (ev.key === "+" || ev.key === "=") {
+    ev.preventDefault();
+    const c = centerOf();
+    zoomAt(c.x, c.y, 1.3);
+  } else if (ev.key === "-") {
+    ev.preventDefault();
+    const c = centerOf();
+    zoomAt(c.x, c.y, 1 / 1.3);
+  } else if (ev.key === "0") {
+    ev.preventDefault();
+    fit();
+  } else if (ev.key === "1") {
+    ev.preventDefault();
+    const c = centerOf();
+    view = zoomToScale(view, c.x, c.y, 1.0, minZoom);
+    applyView();
+  } else if (ev.key === "a" || ev.key === "A") {
+    if (!focusActiveBtn.disabled) {
+      ev.preventDefault();
+      focusActive();
+    }
+  } else if (ev.key === "l" || ev.key === "L") {
+    ev.preventDefault();
+    fit(focusIds(), 0.95);
+  } else if (ev.key === "s" || ev.key === "S") {
+    ev.preventDefault();
+    toggleSubDags();
+  } else if (ev.key === "[") {
+    ev.preventDefault();
+    stepMatch(-1);
+  } else if (ev.key === "]") {
+    ev.preventDefault();
+    stepMatch(1);
+  }
 });
 
 function focusIds(): string[] {
@@ -656,6 +1018,12 @@ function drawBands(l: Layout, s: State): void {
     });
 
     const hdrH = band.headerH;
+    const hdrGroup = svgEl("g", {
+      class: `phase-band-hdr-group${phaseFilter === p.id ? " active-filter" : ""}`,
+      "data-band-phase": p.id,
+    });
+    const hdrTitle = svgEl("title");
+    hdrTitle.textContent = `Click to filter & focus phase ${p.id} · ${p.name}`;
     const hdrBg = svgEl("rect", {
       x: String(padX + 1),
       y: String(band.y + 1),
@@ -663,6 +1031,7 @@ function drawBands(l: Layout, s: State): void {
       height: String(hdrH),
       rx: "15",
       class: `phase-band-hdr ${parity}${statusCls}`,
+      "data-band-phase": p.id,
     });
 
     const sep = svgEl("line", {
@@ -716,7 +1085,8 @@ function drawBands(l: Layout, s: State): void {
     });
     metaTxt.textContent = countsTxt.join(compactHdr ? " · " : "  ·  ");
 
-    bandLayer.append(rect, hdrBg, sep, badgeBg, badgeTxt, titleTxt, metaTxt);
+    hdrGroup.append(hdrTitle, hdrBg, badgeBg, badgeTxt, titleTxt, metaTxt);
+    bandLayer.append(rect, hdrGroup, sep);
     idx++;
   }
 }
@@ -1225,7 +1595,7 @@ function renderHierarchyProgress(s: State): void {
           cell.setAttribute("aria-label", cell.title);
           cell.addEventListener("click", () => {
             select(g.id);
-            fit([g.id, ...g.needs, ...g.dependents], 1.0);
+            focusTarget(g.id);
           });
           taskTrack.append(cell);
           continue;
@@ -1243,8 +1613,13 @@ function renderHierarchyProgress(s: State): void {
           cell.title = `${g.id}/${sn.id}: ${sn.cleanTitle || sn.title} [${stLabel}]${ownerPart}`;
           cell.setAttribute("aria-label", cell.title);
           cell.addEventListener("click", () => {
-            select(g.id);
-            fit([g.id, ...g.needs, ...g.dependents], 1.0);
+            if (showSubDags) {
+              selectSub(g.id, sn.id);
+              focusTarget(g.id, sn.id);
+            } else {
+              select(g.id);
+              focusTarget(g.id);
+            }
           });
           taskTrack.append(cell);
         }
@@ -1481,10 +1856,34 @@ function makeSubJumpChip(parentId: string, sn: SubNode): HTMLButtonElement {
   return b;
 }
 
+function makeDetailFocusBtn(goalId: string, taskId?: string): HTMLButtonElement {
+  const btn = el("button", "detail-action", "Focus");
+  btn.type = "button";
+  btn.title = taskId ? `Center ${goalId}/${taskId} on canvas` : `Center ${goalId} on canvas`;
+  btn.addEventListener("click", () => focusTarget(goalId, taskId));
+  return btn;
+}
+
+function makeCopyIdBtn(text: string): HTMLButtonElement {
+  const btn = el("button", "detail-action", "Copy ID");
+  btn.type = "button";
+  btn.title = `Copy "${text}" to clipboard`;
+  btn.addEventListener("click", () => {
+    const done = () => {
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = "Copy ID"; }, 1200);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(done).catch(() => {});
+    }
+  });
+  return btn;
+}
+
 function makeDetailCloseBtn(): HTMLButtonElement {
   const closeBtn = el("button", "detail-close", "×");
   closeBtn.type = "button";
-  closeBtn.title = "Close inspector";
+  closeBtn.title = "Close inspector (Esc)";
   closeBtn.setAttribute("aria-label", "Close inspector");
   closeBtn.addEventListener("click", () => select(null));
   return closeBtn;
@@ -1515,7 +1914,9 @@ function showSubDetail(parentId: string, subId: string): void {
   backBtn.addEventListener("click", () => select(parent.id));
   heading.append(backBtn, el("h2", "", sn.id));
   const stKey = effectiveStatus(sn);
-  heading.append(el("span", `chip ${stKey}`, STATE_LABELS[stKey] ?? stKey), makeDetailCloseBtn());
+  const actions = el("div", "detail-actions");
+  actions.append(makeDetailFocusBtn(parent.id, sn.id), makeCopyIdBtn(`${parent.id}/${sn.id}`), makeDetailCloseBtn());
+  heading.append(el("span", `chip ${stKey}`, STATE_LABELS[stKey] ?? stKey), actions);
 
   detail.replaceChildren(heading, el("p", "detail-title", sn.cleanTitle || sn.title));
 
@@ -1583,7 +1984,9 @@ function showDetail(id: string): void {
     heading.append(el("span", "phase-tag", pInfo ? `${pInfo.id} · ${pInfo.name}` : n.phase));
   }
   const stKey = effectiveStatus(n);
-  heading.append(el("span", `chip ${stKey}`, STATE_LABELS[stKey] ?? stKey), makeDetailCloseBtn());
+  const actions = el("div", "detail-actions");
+  actions.append(makeDetailFocusBtn(n.id), makeCopyIdBtn(n.id), makeDetailCloseBtn());
+  heading.append(el("span", `chip ${stKey}`, STATE_LABELS[stKey] ?? stKey), actions);
 
   detail.replaceChildren(heading, el("p", "detail-title", n.cleanTitle || n.title));
 
@@ -1673,6 +2076,8 @@ function lost(): void {
   titleEl.textContent =
     lastGood === 0 ? `${pageTitle}: no server` : `${pageTitle}: server lost ${duration(Date.now() - lastGood)} ago`;
   titleEl.classList.add("lost");
+  liveDot.className = "live-dot lost";
+  liveDot.title = "Disconnected from live server — reconnecting automatically";
 }
 
 let reading = false;
@@ -1692,6 +2097,8 @@ async function refresh(): Promise<void> {
     lastGood = Date.now();
     titleEl.textContent = layoutNote ? `${pageTitle}: ${layoutNote}` : pageTitle;
     titleEl.classList.remove("lost");
+    liveDot.className = "live-dot connected";
+    liveDot.title = `Live sync active (updated ${new Date(lastGood).toLocaleTimeString()})`;
   } catch {
     lost();
   }
