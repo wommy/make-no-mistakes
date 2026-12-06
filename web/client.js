@@ -6,7 +6,6 @@
 
 import {
   activeTarget,
-  type Bounds,
   cycleIndex,
   fitView,
   formatZoomPercent,
@@ -14,73 +13,6 @@ import {
   zoomToScale,
   zoomView,
 } from "./viewport.js";
-
-type NodeState = "unstarted" | "active" | "verifying" | "verified" | "done" | "waiting" | "blocked";
-interface SubNode {
-  parent: string; id: string; title: string; cleanTitle: string; short: string;
-  owner: string; files: string[]; needs: string[]; pinnedNeeds?: string[]; dependents: string[];
-  negativeControl?: string | null;
-  state: NodeState; ready: boolean;
-}
-interface SubEdge { from: string; to: string }
-interface Node {
-  id: string; level: number; title: string; cleanTitle: string; short: string;
-  phase: string; owner: string; files: string[]; size: string; hard: boolean;
-  gate?: boolean;
-  needs: string[]; pinnedNeeds?: string[]; dependents: string[];
-  negativeControl?: string | null;
-  state: NodeState; ready: boolean;
-  completedAt: string | null; completionOrder: number | null;
-  completionMarkdown: string | null; completionHtml: string | null;
-  subnodes: SubNode[]; subedges: SubEdge[];
-}
-interface PhaseSummary {
-  id: string; name: string; total: number; done: number; verified: number;
-  verifying: number; active: number; ready: number; blocked: number;
-}
-interface ProgressCounts {
-  total: number; done: number; verified: number; verifying: number; active: number;
-  ready: number; waiting: number; deferred: number; blocked: number;
-}
-interface GraphSummary {
-  total: number; done: number; verified: number; verifying: number; active: number;
-  ready: number; waiting: number; deferred: number; blocked: number;
-  subdagParents: number; subnodeTotal: number; subnodeDone: number;
-  phasesProgress?: ProgressCounts; goals?: ProgressCounts; tasks?: ProgressCounts;
-  wave: string; phaseOrder: string[]; phases: PhaseSummary[];
-}
-interface State {
-  now: number;
-  title: string;
-  statusMarkdown: string | null;
-  statusHtml: string | null;
-  summary: GraphSummary;
-  nodes: Node[];
-  problems: string[];
-  machine: {
-    load: string;
-    branch: string | null;
-    head: string | null;
-    origin: string | null;
-    ahead: number;
-  };
-}
-interface Point { x: number; y: number }
-interface BoxRect { x: number; y: number; w: number; h: number }
-interface BandRect { id: string; y: number; h: number; headerH: number }
-interface SubLayout {
-  headerH: number; padX: number; padTop: number; padBot: number;
-  w: number; h: number;
-  boxes: Record<string, BoxRect>;
-  edges: { from: string; to: string; points: Point[] }[];
-}
-interface Layout {
-  key: string; w: number; h: number;
-  boxes: Record<string, BoxRect>;
-  edges: { from: string; to: string; points: Point[] }[];
-  bands?: BandRect[];
-  sublayouts?: Record<string, SubLayout>;
-}
 
 const TICK_MS = 60_000;
 const CARD_W = 320;
@@ -93,7 +25,7 @@ const SUB_NODE_W = 136;
 const SUB_NODE_H = 50;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const STATE_LABELS: Record<string, string> = {
+const STATE_LABELS = {
   done: "Done",
   verified: "Verified",
   verifying: "Verifying",
@@ -104,20 +36,20 @@ const STATE_LABELS: Record<string, string> = {
   blocked: "Blocked",
 };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+function el(tag, cls = "", text = "") {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text) e.textContent = text;
   return e;
 }
 
-function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string> = {}): SVGElementTagNameMap[K] {
+function svgEl(tag, attrs = {}) {
   const e = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
   return e;
 }
 
-function duration(ms: number): string {
+function duration(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -126,11 +58,11 @@ function duration(ms: number): string {
   return `${s}s`;
 }
 
-function effectiveStatus(n: { state: NodeState; ready: boolean }): string {
+function effectiveStatus(n) {
   return n.state === "unstarted" && n.ready ? "ready" : n.state;
 }
 
-function sizeOf(n: Node): { w: number; h: number } {
+function sizeOf(n) {
   if (showSubDags && n.subnodes.length > 0) return { w: COMPOUND_MIN_W, h: CARD_LIVE_H };
   if (n.state === "active" || n.state === "verifying" || n.state === "verified") {
     return { w: CARD_LIVE_W, h: CARD_LIVE_H };
@@ -138,7 +70,7 @@ function sizeOf(n: Node): { w: number; h: number } {
   return { w: CARD_W, h: CARD_H };
 }
 
-function smoothPath(pts: Point[]): string {
+function smoothPath(pts) {
   if (pts.length < 2) return "";
   let d = `M${pts[0].x},${pts[0].y}`;
   for (let i = 1; i < pts.length - 1; i++) {
@@ -188,7 +120,7 @@ searchMeta.append(searchCount, searchPrevBtn, searchNextBtn);
 searchWrap.append(search, searchMeta);
 
 const tools = el("div", "tools");
-function button(label: string, help: string, act: () => void, cls = ""): HTMLButtonElement {
+function button(label, help, act, cls = "") {
   const b = el("button", cls, label);
   b.type = "button";
   b.title = help;
@@ -206,7 +138,7 @@ rowHierarchy.append(hierProgress);
 const rowFilters = el("div", "hdr-row hdr-filters");
 const filterStatus = el("div", "filter-status");
 const legend = el("div", "legend");
-const legendButtons = new Map<string, HTMLButtonElement>();
+const legendButtons = new Map();
 for (const [key, cls, label] of [
   ["done", "done", "● Done"],
   ["verified", "verified", "✓ Verified"],
@@ -329,37 +261,37 @@ const queueBox = el("section", "log");
 side.append(detail, statusBox, queueBox);
 document.body.append(top, stage, side, helpBackdrop);
 
-let current: State | null = null;
+let current = null;
 let pageTitle = "Project Plan DAG";
-let nodeById = new Map<string, Node>();
-let selected: string | null = null;
-let selectedSub: { parent: string; id: string } | null = null;
-let hovered: string | null = null;
-let hoveredSub: { parent: string; id: string } | null = null;
-let statusFilter: string | null = null;
-let phaseFilter: string | null = null;
+let nodeById = new Map();
+let selected = null;
+let selectedSub = null;
+let hovered = null;
+let hoveredSub = null;
+let statusFilter = null;
+let phaseFilter = null;
 let showSubDags = true;
 
 let freshBody = "";
 let drawnKey = "";
 let layoutNote = "";
-let positions = new Map<string, BoxRect>();
+let positions = new Map();
 let extent = { w: 1, h: 1 };
 let view = { x: 0, y: 0, k: 1 };
 let minZoom = MIN_ZOOM;
 let placed = false;
-const cards = new Map<string, HTMLElement>();
-const filledFrom = new Map<string, string>();
-let lastLayout: Layout | null = null;
+const cards = new Map();
+const filledFrom = new Map();
+let lastLayout = null;
 
-let zoomLabelBtn: HTMLButtonElement | null = null;
+let zoomLabelBtn = null;
 
-function applyView(): void {
+function applyView() {
   world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
   if (zoomLabelBtn) zoomLabelBtn.textContent = formatZoomPercent(view.k);
 }
 
-function frame(bounds: Bounds, maxZoom?: number): void {
+function frame(bounds, maxZoom) {
   const next = fitView(bounds, stage.getBoundingClientRect(), maxZoom);
   if (next) {
     view = next;
@@ -369,7 +301,7 @@ function frame(bounds: Bounds, maxZoom?: number): void {
   }
 }
 
-function fit(ids?: string[], maxZoom?: number): void {
+function fit(ids, maxZoom) {
   const isAll = !ids || ids.length === 0;
   const list = isAll ? positions.keys() : ids;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -411,7 +343,7 @@ function fit(ids?: string[], maxZoom?: number): void {
   frame({ left: x0, right: x1, top: y0, bottom: y1 }, maxZoom);
 }
 
-function zoomAt(cx: number, cy: number, factor: number): void {
+function zoomAt(cx, cy, factor) {
   view = zoomView(view, cx, cy, factor, minZoom);
   applyView();
 }
@@ -422,7 +354,7 @@ stage.addEventListener("wheel", (ev) => {
   zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-ev.deltaY * 0.0015));
 }, { passive: false });
 
-let drag: { x: number; y: number } | null = null;
+let drag = null;
 stage.addEventListener("pointerdown", (ev) => {
   if (ev.button !== 0) return;
   drag = { x: ev.clientX, y: ev.clientY };
@@ -448,12 +380,12 @@ stage.addEventListener("pointerup", (ev) => {
   const hits = document.elementsFromPoint(ev.clientX, ev.clientY);
   const subHit = hits.find(
     (e) => e instanceof HTMLElement && e.dataset.subid && e.dataset.parent,
-  ) as HTMLElement | undefined;
+  );
   if (subHit) {
-    selectSub(subHit.dataset.parent!, subHit.dataset.subid!);
+    selectSub(subHit.dataset.parent, subHit.dataset.subid);
     return;
   }
-  const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id) as HTMLElement | undefined;
+  const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id);
   if (hit) {
     select(hit.dataset.id ?? null);
     return;
@@ -472,22 +404,22 @@ stage.addEventListener("dblclick", (ev) => {
   const hits = document.elementsFromPoint(ev.clientX, ev.clientY);
   const subHit = hits.find(
     (e) => e instanceof HTMLElement && e.dataset.subid && e.dataset.parent,
-  ) as HTMLElement | undefined;
+  );
   if (subHit) {
-    const parentId = subHit.dataset.parent!;
-    const subId = subHit.dataset.subid!;
+    const parentId = subHit.dataset.parent;
+    const subId = subHit.dataset.subid;
     selectSub(parentId, subId);
     focusTarget(parentId, subId);
     return;
   }
-  const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id) as HTMLElement | undefined;
+  const hit = hits.find((e) => e instanceof HTMLElement && e.dataset.id);
   if (hit?.dataset.id) {
     select(hit.dataset.id);
     focusTarget(hit.dataset.id);
   }
 });
 
-function centerOf(): Point {
+function centerOf() {
   const r = stage.getBoundingClientRect();
   return { x: r.width / 2, y: r.height / 2 };
 }
@@ -531,7 +463,7 @@ const resetBtn = button("Reset", "Clear search, filters, and selection", () => r
 resetBtn.disabled = true;
 const helpBtn = button("? Help", "Show viewer controls and keyboard shortcuts (?)", () => toggleHelp(), "help-btn");
 
-function toggleHelp(force?: boolean): void {
+function toggleHelp(force) {
   const next = force ?? helpBackdrop.hidden;
   helpBackdrop.hidden = !next;
   helpBtn.classList.toggle("toggle-on", next);
@@ -542,14 +474,14 @@ helpBackdrop.addEventListener("click", (ev) => {
   if (ev.target === helpBackdrop) toggleHelp(false);
 });
 
-function pulseElement(elem: HTMLElement | null | undefined): void {
+function pulseElement(elem) {
   if (!elem) return;
   elem.classList.remove("focused-flash");
   void elem.offsetWidth;
   elem.classList.add("focused-flash");
 }
 
-function focusTarget(goalId: string, taskId?: string): void {
+function focusTarget(goalId, taskId) {
   const card = cards.get(goalId);
   const box = positions.get(goalId);
   if (!card || !box) return;
@@ -557,11 +489,11 @@ function focusTarget(goalId: string, taskId?: string): void {
   // Anchor to the final world box, not the card's animated screen position during a relayout.
   let left = box.x - box.w / 2, top = box.y - box.h / 2;
   let width = box.w, height = box.h;
-  const task = taskId && card.querySelector<HTMLElement>(`.subnode[data-subid="${CSS.escape(taskId)}"]`);
+  const task = taskId && card.querySelector(`.subnode[data-subid="${CSS.escape(taskId)}"]`);
   if (task) {
     // Walk only the task's local offsets, including the borders of its containing blocks.
     // In compact mode no task box exists, so the visible goal represents its active work.
-    for (let child: HTMLElement = task; child !== card;) {
+    for (let child = task; child !== card;) {
       const parent = child.offsetParent;
       if (!(parent instanceof HTMLElement)) return;
       left += child.offsetLeft + parent.clientLeft;
@@ -578,13 +510,13 @@ function focusTarget(goalId: string, taskId?: string): void {
   pulseElement(card);
 }
 
-function focusActive(): void {
+function focusActive() {
   const target = current && activeTarget(current.nodes, positions, selected, selectedSub?.id);
   if (!target) return;
   focusTarget(target.goal, target.task);
 }
 
-function toggleSubDags(): void {
+function toggleSubDags() {
   showSubDags = !showSubDags;
   subDagBtn.textContent = showSubDags ? "Sub-DAGs: On" : "Sub-DAGs: Compact";
   subDagBtn.classList.toggle("toggle-on", showSubDags);
@@ -601,7 +533,7 @@ function toggleSubDags(): void {
   }
 }
 
-function resetFilters(): void {
+function resetFilters() {
   statusFilter = null;
   phaseFilter = null;
   search.value = "";
@@ -615,7 +547,7 @@ function resetFilters(): void {
   fit();
 }
 
-function toggleStatusFilter(key: string): void {
+function toggleStatusFilter(key) {
   statusFilter = statusFilter === key ? null : key;
   updateFilterChips();
   applyHighlightAndFilters();
@@ -625,7 +557,7 @@ function toggleStatusFilter(key: string): void {
   }
 }
 
-function togglePhaseFilter(phase: string): void {
+function togglePhaseFilter(phase) {
   phaseFilter = phaseFilter === phase ? null : phase;
   updateFilterChips();
   applyHighlightAndFilters();
@@ -635,7 +567,7 @@ function togglePhaseFilter(phase: string): void {
   }
 }
 
-function stepMatch(delta: number): void {
+function stepMatch(delta) {
   if (!current) return;
   const q = search.value.trim();
   const hasFilter = phaseFilter !== null || statusFilter !== null || q !== "";
@@ -657,18 +589,18 @@ function stepMatch(delta: number): void {
 searchPrevBtn.addEventListener("click", () => stepMatch(-1));
 searchNextBtn.addEventListener("click", () => stepMatch(1));
 
-function updateFilterChips(): void {
+function updateFilterChips() {
   for (const [k, btn] of legendButtons) btn.classList.toggle("active-filter", statusFilter === k);
-  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.phase")) {
+  for (const cell of hierProgress.querySelectorAll(".hier-cell.phase")) {
     cell.classList.toggle("active-filter", phaseFilter === cell.dataset.phase);
   }
-  for (const grp of bandLayer.querySelectorAll<SVGGElement>(".phase-band-hdr-group")) {
+  for (const grp of bandLayer.querySelectorAll(".phase-band-hdr-group")) {
     grp.classList.toggle("active-filter", phaseFilter === grp.getAttribute("data-band-phase"));
   }
-  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.goal")) {
+  for (const cell of hierProgress.querySelectorAll(".hier-cell.goal")) {
     cell.classList.toggle("selected", selected === cell.dataset.id && !selectedSub);
   }
-  for (const cell of hierProgress.querySelectorAll<HTMLElement>(".hier-cell.task")) {
+  for (const cell of hierProgress.querySelectorAll(".hier-cell.task")) {
     cell.classList.toggle(
       "selected",
       selectedSub !== null && cell.dataset.parent === selectedSub.parent && cell.dataset.subid === selectedSub.id,
@@ -704,14 +636,14 @@ function updateFilterChips(): void {
     );
     pill.type = "button";
     pill.title = "Clear phase filter";
-    pill.addEventListener("click", () => togglePhaseFilter(phaseFilter!));
+    pill.addEventListener("click", () => togglePhaseFilter(phaseFilter));
     filterStatus.append(pill);
   }
   if (statusFilter) {
     const pill = el("button", "active-filter-pill", `Status: ${STATE_LABELS[statusFilter] ?? statusFilter} ×`);
     pill.type = "button";
     pill.title = "Clear status filter";
-    pill.addEventListener("click", () => toggleStatusFilter(statusFilter!));
+    pill.addEventListener("click", () => toggleStatusFilter(statusFilter));
     filterStatus.append(pill);
   }
   if (q !== "") {
@@ -738,13 +670,13 @@ function updateFilterChips(): void {
   }
 }
 
-function subMatchesQuery(sn: SubNode, query: string): boolean {
+function subMatchesQuery(sn, query) {
   if (query === "") return false;
   const hay = `${sn.id} ${sn.cleanTitle} ${sn.owner} ${sn.files.join(" ")} ${sn.negativeControl ?? ""}`.toLowerCase();
   return hay.includes(query);
 }
 
-function matchesFilter(n: Node, query: string): boolean {
+function matchesFilter(n, query) {
   if (phaseFilter && n.phase !== phaseFilter) return false;
   if (statusFilter && effectiveStatus(n) !== statusFilter) return false;
   if (query !== "") {
@@ -755,7 +687,7 @@ function matchesFilter(n: Node, query: string): boolean {
   return true;
 }
 
-function matchingIds(): string[] {
+function matchingIds() {
   if (!current) return [];
   const q = search.value.trim().toLowerCase();
   if (!phaseFilter && !statusFilter && q === "") return current.nodes.map((n) => n.id);
@@ -786,7 +718,7 @@ search.addEventListener("keydown", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  const target = ev.target as HTMLElement | null;
+  const target = ev.target;
   const inInput = target !== null && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
   if (ev.key === "Escape") {
     if (!helpBackdrop.hidden) {
@@ -847,9 +779,9 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 
-function focusIds(): string[] {
+function focusIds() {
   if (!current) return [];
-  const ids = new Set<string>();
+  const ids = new Set();
   for (const n of current.nodes) {
     if (n.state === "active" || n.state === "verifying" || n.state === "verified" || n.ready) {
       ids.add(n.id);
@@ -860,17 +792,17 @@ function focusIds(): string[] {
   return ids.size > 0 ? [...ids] : current.nodes.map((n) => n.id);
 }
 
-function edgesOf(s: State): [string, string][] {
-  const out: [string, string][] = [];
+function edgesOf(s) {
+  const out = [];
   for (const n of s.nodes) for (const need of n.needs) out.push([need, n.id]);
   return out;
 }
 
-function ancestorsOf(id: string): Set<string> {
-  const seen = new Set<string>();
+function ancestorsOf(id) {
+  const seen = new Set();
   const stack = [...(nodeById.get(id)?.needs ?? [])];
   while (stack.length > 0) {
-    const cur = stack.pop()!;
+    const cur = stack.pop();
     if (seen.has(cur)) continue;
     seen.add(cur);
     const n = nodeById.get(cur);
@@ -879,11 +811,11 @@ function ancestorsOf(id: string): Set<string> {
   return seen;
 }
 
-function descendantsOf(id: string): Set<string> {
-  const seen = new Set<string>();
+function descendantsOf(id) {
+  const seen = new Set();
   const stack = [...(nodeById.get(id)?.dependents ?? [])];
   while (stack.length > 0) {
-    const cur = stack.pop()!;
+    const cur = stack.pop();
     if (seen.has(cur)) continue;
     seen.add(cur);
     const n = nodeById.get(cur);
@@ -892,12 +824,12 @@ function descendantsOf(id: string): Set<string> {
   return seen;
 }
 
-function subAncestorsOf(parent: Node, subId: string): Set<string> {
+function subAncestorsOf(parent, subId) {
   const byId = new Map(parent.subnodes.map((s) => [s.id, s]));
-  const seen = new Set<string>();
+  const seen = new Set();
   const stack = [...(byId.get(subId)?.needs ?? [])];
   while (stack.length > 0) {
-    const cur = stack.pop()!;
+    const cur = stack.pop();
     if (seen.has(cur)) continue;
     seen.add(cur);
     const s = byId.get(cur);
@@ -906,12 +838,12 @@ function subAncestorsOf(parent: Node, subId: string): Set<string> {
   return seen;
 }
 
-function subDescendantsOf(parent: Node, subId: string): Set<string> {
+function subDescendantsOf(parent, subId) {
   const byId = new Map(parent.subnodes.map((s) => [s.id, s]));
-  const seen = new Set<string>();
+  const seen = new Set();
   const stack = [...(byId.get(subId)?.dependents ?? [])];
   while (stack.length > 0) {
-    const cur = stack.pop()!;
+    const cur = stack.pop();
     if (seen.has(cur)) continue;
     seen.add(cur);
     const s = byId.get(cur);
@@ -920,7 +852,7 @@ function subDescendantsOf(parent: Node, subId: string): Set<string> {
   return seen;
 }
 
-function makeMarker(id: string, cls: string, w = 20, h = 16): SVGMarkerElement {
+function makeMarker(id, cls, w = 20, h = 16) {
   const m = svgEl("marker", {
     id,
     viewBox: "0 0 10 8",
@@ -935,18 +867,18 @@ function makeMarker(id: string, cls: string, w = 20, h = 16): SVGMarkerElement {
   return m;
 }
 
-async function relayout(s: State): Promise<void> {
+async function relayout(s) {
   const mode = showSubDags ? "compound" : "compact";
-  const graph: Record<string, unknown> = {
+  const graph = {
     nodes: s.nodes.map((n) => {
       const sz = sizeOf(n);
-      const base: Record<string, unknown> = { id: n.id, w: sz.w, h: sz.h };
+      const base = { id: n.id, w: sz.w, h: sz.h };
       if (n.phase) base.group = n.phase;
       if (showSubDags && n.subnodes.length > 0) {
         base.headerH = COMPOUND_HEADER_H;
         base.subdag = {
           nodes: n.subnodes.map((sn) => ({ id: sn.id, w: SUB_NODE_W, h: SUB_NODE_H })),
-          edges: n.subedges.map((e): [string, string] => [e.from, e.to]),
+          edges: n.subedges.map((e) => [e.from, e.to]),
         };
       }
       return base;
@@ -959,7 +891,7 @@ async function relayout(s: State): Promise<void> {
   if (body === freshBody) return;
   const res = await fetch("/api/layout", { method: "POST", body });
   if (!res.ok) throw new Error(String(res.status));
-  const answer = await res.json() as { layout: Layout | null; fresh: boolean; error?: string };
+  const answer = await res.json();
   if (answer.fresh) freshBody = body;
   layoutNote = answer.fresh ? "" : answer.error ?? "laying out";
   if (answer.layout && answer.layout.key !== drawnKey) {
@@ -968,15 +900,15 @@ async function relayout(s: State): Promise<void> {
   }
 }
 
-function drawBands(l: Layout, s: State): void {
+function drawBands(l, s) {
   bandLayer.replaceChildren();
   const phases = s.summary.phases;
   if (phases.length === 0) return;
   const phaseById = new Map(phases.map((p) => [p.id, p]));
 
-  let bandList: BandRect[] = l.bands ?? [];
+  let bandList = l.bands ?? [];
   if (bandList.length === 0) {
-    const bounds = new Map<string, { y0: number; y1: number }>();
+    const bounds = new Map();
     for (const n of s.nodes) {
       if (!n.phase) continue;
       const b = l.boxes[n.id];
@@ -1075,7 +1007,7 @@ function drawBands(l: Layout, s: State): void {
     });
     titleTxt.textContent = p.name;
 
-    const countsTxt: string[] = [`${p.done}/${p.total} done`];
+    const countsTxt = [`${p.done}/${p.total} done`];
     if (p.verified > 0) countsTxt.push(`${p.verified} verified`);
     if (p.verifying > 0) countsTxt.push(`${p.verifying} verifying`);
     if (p.active > 0) countsTxt.push(`${p.active} active`);
@@ -1095,7 +1027,7 @@ function drawBands(l: Layout, s: State): void {
   }
 }
 
-function draw(l: Layout, s: State): void {
+function draw(l, s) {
   drawnKey = l.key;
   extent = { w: l.w, h: l.h };
   positions = new Map(Object.entries(l.boxes));
@@ -1133,15 +1065,15 @@ function draw(l: Layout, s: State): void {
   applyHighlightAndFilters();
 }
 
-function applySubHighlight(): void {
+function applySubHighlight() {
   const focusSub = hoveredSub ?? selectedSub;
   const q = search.value.trim().toLowerCase();
 
   for (const [parentId, card] of cards) {
     const parent = nodeById.get(parentId);
     if (!parent || parent.subnodes.length === 0) continue;
-    const subElems = card.querySelectorAll<HTMLElement>(".subnode");
-    const subEdgeElems = card.querySelectorAll<SVGPathElement>(".sub-edge");
+    const subElems = card.querySelectorAll(".subnode");
+    const subEdgeElems = card.querySelectorAll(".sub-edge");
     if (subElems.length === 0) continue;
 
     const activeInThis = focusSub !== null && focusSub.parent === parentId ? focusSub.id : null;
@@ -1189,7 +1121,7 @@ function applySubHighlight(): void {
   }
 }
 
-function applyHighlightAndFilters(): void {
+function applyHighlightAndFilters() {
   const focus = hoveredSub?.parent ?? hovered ?? selectedSub?.parent ?? selected;
   const upNodes = focus ? ancestorsOf(focus) : null;
   const downNodes = focus ? descendantsOf(focus) : null;
@@ -1212,7 +1144,7 @@ function applyHighlightAndFilters(): void {
     card.classList.toggle("dim", dimByFocus || dimByFilter);
   }
 
-  for (const p of edgeLayer.querySelectorAll<SVGPathElement>("path")) {
+  for (const p of edgeLayer.querySelectorAll("path")) {
     const from = p.dataset.from ?? "";
     const to = p.dataset.to ?? "";
     const fromNode = nodeById.get(from);
@@ -1249,14 +1181,14 @@ function applyHighlightAndFilters(): void {
   applySubHighlight();
 }
 
-function stat(parent: HTMLElement, label: string, value: string, cls = ""): HTMLElement {
+function stat(parent, label, value, cls = "") {
   const box = el("div", `stat ${cls}`);
   box.append(el("b", "", value), el("span", "", label));
   parent.append(box);
   return box;
 }
 
-function fillHeaderRow(n: Node): HTMLElement {
+function fillHeaderRow(n) {
   const head = el("div", "head");
   head.append(el("span", "code", n.id));
   if (n.size) head.append(el("span", "size", n.size));
@@ -1295,7 +1227,7 @@ function fillHeaderRow(n: Node): HTMLElement {
   return head;
 }
 
-function fill(card: HTMLElement, n: Node, sublayout?: SubLayout): void {
+function fill(card, n, sublayout) {
   const head = fillHeaderRow(n);
   const body = el("div", "card-desc", n.cleanTitle || n.short);
 
@@ -1381,29 +1313,29 @@ function fill(card: HTMLElement, n: Node, sublayout?: SubLayout): void {
   card.replaceChildren(head, body);
 }
 
-function topoOrderSubnodes(subnodes: SubNode[]): SubNode[] {
+function topoOrderSubnodes(subnodes) {
   if (subnodes.length <= 1) return [...subnodes];
   const idx = new Map(subnodes.map((s, i) => [s.id, i]));
   const indeg = new Map(subnodes.map((s) => [s.id, 0]));
-  const adj = new Map<string, string[]>(subnodes.map((s) => [s.id, []]));
+  const adj = new Map(subnodes.map((s) => [s.id, []]));
   const byId = new Map(subnodes.map((s) => [s.id, s]));
   for (const s of subnodes) {
     for (const need of s.needs) {
       if (!idx.has(need) || need === s.id) continue;
-      adj.get(need)!.push(s.id);
+      adj.get(need) .push(s.id);
       indeg.set(s.id, (indeg.get(s.id) ?? 0) + 1);
     }
   }
   const ready = subnodes.filter((s) => (indeg.get(s.id) ?? 0) === 0);
-  const out: SubNode[] = [];
+  const out = [];
   while (ready.length > 0) {
     ready.sort((a, b) => (idx.get(a.id) ?? 0) - (idx.get(b.id) ?? 0));
-    const cur = ready.shift()!;
+    const cur = ready.shift();
     out.push(cur);
     for (const dep of adj.get(cur.id) ?? []) {
       const next = (indeg.get(dep) ?? 1) - 1;
       indeg.set(dep, next);
-      if (next === 0) ready.push(byId.get(dep)!);
+      if (next === 0) ready.push(byId.get(dep));
     }
   }
   if (out.length < subnodes.length) {
@@ -1413,7 +1345,7 @@ function topoOrderSubnodes(subnodes: SubNode[]): SubNode[] {
   return out;
 }
 
-function phaseCellStatus(p: PhaseSummary): string {
+function phaseCellStatus(p) {
   if (p.total > 0 && p.done === p.total) return "done";
   if (p.total > 0 && p.done + p.verified === p.total) return "verified";
   if (p.blocked > 0) return "blocked";
@@ -1424,8 +1356,8 @@ function phaseCellStatus(p: PhaseSummary): string {
   return "unstarted";
 }
 
-function progressSummaryTooltip(label: string, p: ProgressCounts): string {
-  const parts: string[] = [`${p.done} done`];
+function progressSummaryTooltip(label, p) {
+  const parts = [`${p.done} done`];
   if (p.verified > 0) parts.push(`${p.verified} verified`);
   if (p.verifying > 0) parts.push(`${p.verifying} verifying`);
   if (p.active > 0) parts.push(`${p.active} active`);
@@ -1436,7 +1368,7 @@ function progressSummaryTooltip(label: string, p: ProgressCounts): string {
   return `${label}: ${p.done + p.verified}/${p.total} completed (${parts.join(", ")})`;
 }
 
-function makeSummaryLabel(label: string, p: ProgressCounts): HTMLElement {
+function makeSummaryLabel(label, p) {
   const cell = el("div", "hier-summary");
   cell.append(
     el("span", "hier-summary-key", `${label}: `),
@@ -1446,7 +1378,7 @@ function makeSummaryLabel(label: string, p: ProgressCounts): HTMLElement {
   return cell;
 }
 
-function renderHierarchyProgress(s: State): void {
+function renderHierarchyProgress(s) {
   const sum = s.summary;
   waveBadge.textContent = sum.wave || "Live DAG";
   waveBadge.style.display = sum.wave ? "" : "none";
@@ -1461,11 +1393,11 @@ function renderHierarchyProgress(s: State): void {
   hierProgress.replaceChildren();
   if (s.nodes.length === 0) return;
 
-  const cmpGoals = (a: Node, b: Node) =>
+  const cmpGoals = (a, b) =>
     a.level - b.level || a.id.localeCompare(b.id, undefined, { numeric: true });
 
   const hasPhases = sum.phases.length > 0;
-  const groups: { phase: PhaseSummary | null; goals: Node[] }[] = [];
+  const groups = [];
   if (hasPhases) {
     for (const p of sum.phases) {
       const goals = s.nodes.filter((n) => n.phase === p.id).sort(cmpGoals);
@@ -1477,7 +1409,7 @@ function renderHierarchyProgress(s: State): void {
     groups.push({ phase: null, goals: [...s.nodes].sort(cmpGoals) });
   }
 
-  const slotsByGoal = new Map<string, number>();
+  const slotsByGoal = new Map();
   let totalSlots = 0;
   for (const grp of groups) {
     for (const g of grp.goals) {
@@ -1528,7 +1460,7 @@ function renderHierarchyProgress(s: State): void {
         phaseTrack.append(span);
       }
     }
-    const phasesProg: ProgressCounts = sum.phasesProgress ?? {
+    const phasesProg = sum.phasesProgress ?? {
       total: sum.phases.length,
       done: sum.phases.filter((p) => p.total > 0 && p.done === p.total).length,
       verified: sum.phases.filter((p) => p.total > 0 && p.done < p.total && p.done + p.verified === p.total).length,
@@ -1566,7 +1498,7 @@ function renderHierarchyProgress(s: State): void {
       goalTrack.append(cell);
     }
   }
-  const goalsProg: ProgressCounts = sum.goals ?? {
+  const goalsProg = sum.goals ?? {
     total: sum.total,
     done: sum.done,
     verified: sum.verified,
@@ -1580,7 +1512,7 @@ function renderHierarchyProgress(s: State): void {
   hierProgress.append(goalTrack, makeSummaryLabel("Goals", goalsProg));
 
   // Row 3: Tasks (uniform 1/N width; goals without sub-tasks get 1 slot to stay aligned).
-  const tasksProg: ProgressCounts = sum.tasks ?? {
+  const tasksProg = sum.tasks ?? {
     total: sum.subnodeTotal,
     done: sum.subnodeDone,
     verified: 0,
@@ -1648,8 +1580,8 @@ function renderHierarchyProgress(s: State): void {
   updateFilterChips();
 }
 
-let lastStatusHtml: string | null | undefined = undefined;
-function renderStatusBox(s: State): void {
+let lastStatusHtml = undefined;
+function renderStatusBox(s) {
   const html = s.statusHtml ?? null;
   if (html === lastStatusHtml) return;
   lastStatusHtml = html;
@@ -1662,7 +1594,7 @@ function renderStatusBox(s: State): void {
   statusBox.replaceChildren(el("h2", "", "Status"), card);
 }
 
-function compareCompleted(a: Node, b: Node): number {
+function compareCompleted(a, b) {
   const ta = a.completedAt ? Date.parse(a.completedAt) : NaN;
   const tb = b.completedAt ? Date.parse(b.completedAt) : NaN;
   const aHas = Number.isFinite(ta);
@@ -1679,20 +1611,20 @@ function compareCompleted(a: Node, b: Node): number {
   return b.id.localeCompare(a.id, undefined, { numeric: true });
 }
 
-function formatCompletedAt(iso: string): string {
+function formatCompletedAt(iso) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
   const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const pad = (n) => String(n).padStart(2, "0");
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
-function renderLiveQueue(s: State): void {
+function renderLiveQueue(s) {
   const prevScroll = queueBox.scrollTop;
   queueBox.replaceChildren(el("h2", "", "Live queue"));
   const completed = s.nodes.filter((n) => n.state === "done").sort(compareCompleted);
-  const sections: [string, string, Node[]][] = [
+  const sections = [
     ["Active now", "active", s.nodes.filter((n) => n.state === "active")],
     ["Under verification", "verifying", s.nodes.filter((n) => n.state === "verifying")],
     ["Verified (queued to land)", "verified", s.nodes.filter((n) => n.state === "verified")],
@@ -1728,7 +1660,7 @@ function renderLiveQueue(s: State): void {
           fit([n.id, ...n.needs, ...n.dependents], 1.0);
         };
         card.addEventListener("click", (ev) => {
-          const target = ev.target as HTMLElement | null;
+          const target = ev.target;
           if (target?.closest("a")) return;
           if (window.getSelection()?.toString()) return;
           activate();
@@ -1762,7 +1694,7 @@ function renderLiveQueue(s: State): void {
   queueBox.scrollTop = prevScroll;
 }
 
-function render(s: State): void {
+function render(s) {
   current = s;
   pageTitle = s.title || "Project Plan DAG";
   document.title = pageTitle;
@@ -1848,7 +1780,7 @@ function render(s: State): void {
   else if (selected) showDetail(selected);
 }
 
-function makeJumpChip(id: string, badge?: string): HTMLButtonElement {
+function makeJumpChip(id, badge) {
   const target = nodeById.get(id);
   const st = target ? effectiveStatus(target) : "unstarted";
   const b = el("button", `jump-chip ${st}`);
@@ -1867,7 +1799,7 @@ function makeJumpChip(id: string, badge?: string): HTMLButtonElement {
   return b;
 }
 
-function makeSubJumpChip(parentId: string, sn: SubNode, badge?: string): HTMLButtonElement {
+function makeSubJumpChip(parentId, sn, badge) {
   const st = effectiveStatus(sn);
   const b = el("button", `jump-chip ${st}`);
   b.type = "button";
@@ -1881,7 +1813,7 @@ function makeSubJumpChip(parentId: string, sn: SubNode, badge?: string): HTMLBut
   return b;
 }
 
-function makeDetailFocusBtn(goalId: string, taskId?: string): HTMLButtonElement {
+function makeDetailFocusBtn(goalId, taskId) {
   const btn = el("button", "detail-action", "Focus");
   btn.type = "button";
   btn.title = taskId ? `Center ${goalId}/${taskId} on canvas` : `Center ${goalId} on canvas`;
@@ -1889,7 +1821,7 @@ function makeDetailFocusBtn(goalId: string, taskId?: string): HTMLButtonElement 
   return btn;
 }
 
-function makeCopyIdBtn(text: string): HTMLButtonElement {
+function makeCopyIdBtn(text) {
   const btn = el("button", "detail-action", "Copy ID");
   btn.type = "button";
   btn.title = `Copy "${text}" to clipboard`;
@@ -1905,7 +1837,7 @@ function makeCopyIdBtn(text: string): HTMLButtonElement {
   return btn;
 }
 
-function makeDetailCloseBtn(): HTMLButtonElement {
+function makeDetailCloseBtn() {
   const closeBtn = el("button", "detail-close", "×");
   closeBtn.type = "button";
   closeBtn.title = "Close inspector (Esc)";
@@ -1914,7 +1846,7 @@ function makeDetailCloseBtn(): HTMLButtonElement {
   return closeBtn;
 }
 
-function showProblems(): void {
+function showProblems() {
   if (!current || current.problems.length === 0) return;
   selected = null;
   selectedSub = null;
@@ -1924,7 +1856,7 @@ function showProblems(): void {
   for (const p of current.problems) detail.append(el("div", "problem-item", p));
 }
 
-function showSubDetail(parentId: string, subId: string): void {
+function showSubDetail(parentId, subId) {
   const parent = nodeById.get(parentId);
   const sn = parent?.subnodes.find((s) => s.id === subId);
   if (!parent || !sn) {
@@ -2005,7 +1937,7 @@ function showSubDetail(parentId: string, subId: string): void {
   }
 }
 
-function showDetail(id: string): void {
+function showDetail(id) {
   const n = nodeById.get(id);
   if (!n) {
     detail.replaceChildren();
@@ -2104,7 +2036,7 @@ function showDetail(id: string): void {
   }
 }
 
-function selectSub(parentId: string, subId: string): void {
+function selectSub(parentId, subId) {
   selected = parentId;
   selectedSub = { parent: parentId, id: subId };
   for (const [, card] of cards) card.classList.remove("selected");
@@ -2114,7 +2046,7 @@ function selectSub(parentId: string, subId: string): void {
   showSubDetail(parentId, subId);
 }
 
-function select(id: string | null): void {
+function select(id) {
   selected = id;
   selectedSub = null;
   for (const [cid, card] of cards) card.classList.toggle("selected", cid === id);
@@ -2126,7 +2058,7 @@ function select(id: string | null): void {
 }
 
 let lastGood = 0;
-function lost(): void {
+function lost() {
   titleEl.textContent =
     lastGood === 0 ? `${pageTitle}: no server` : `${pageTitle}: server lost ${duration(Date.now() - lastGood)} ago`;
   titleEl.classList.add("lost");
@@ -2136,7 +2068,7 @@ function lost(): void {
 
 let reading = false;
 let again = false;
-async function refresh(): Promise<void> {
+async function refresh() {
   if (reading) {
     again = true;
     return;
@@ -2145,7 +2077,7 @@ async function refresh(): Promise<void> {
   try {
     const res = await fetch("/api/state");
     if (!res.ok) throw new Error(String(res.status));
-    const s = await res.json() as State;
+    const s = await res.json();
     await relayout(s);
     render(s);
     lastGood = Date.now();

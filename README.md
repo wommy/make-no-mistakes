@@ -27,7 +27,7 @@ This tool and methodology were created as the live engineering progress tracker 
 - **Real-Time Oversight as Implementation Unfolds:**
   - **Live Status Box (`## Status`) & Reverse-Chronological Completion Log (`## Completion log`):** Renders an optional `## Status` Markdown section directly above **Live queue**, and displays timestamped completion status updates (tests written/passing, coverage, `1x -> 8x` scaling factors, and issues solved) inside vertically expanding **Completed** cards sorted newest-first, plus a content-hugging detail inspector when any item is selected.
   - **Live Execution State Tracking:** Watch in real time what agents are actively building (`Active [worker]`), what is currently under independent review (`Verifying [auditor]`), what has passed verification and is queued to land (`Verified`, with no stale owner pill), what is automatically unblocked next (`Ready`), what is committed (`Done`), and what is `Waiting`, `Deferred`, or `Blocked`.
-  - **Live Reload & Dependency Cones:** Watches `plan_dag.md` via `fs.watch` plus a 2-second mtime fallback and SSE push. Hover or click any macro milestone or internal module to trace its full upstream prerequisites and downstream dependents, inspect owned files and statuses, filter by phase or state, or search across IDs, modules, owners, and paths.
+  - **Live Reload & Dependency Cones:** Watches `plan_dag.md` via native OS file notifications plus a 2-second mtime fallback and SSE push. Hover or click any macro milestone or internal module to trace its full upstream prerequisites and downstream dependents, inspect owned files and statuses, filter by phase or state, or search across IDs, modules, owners, and paths.
 - **Built-in Structural Validation & Mandatory Dependency Auditing:**
   - Automatically checks acyclicity, exact longest-path `Level` monotonicity, no unconstrained phase-skipping edges (`phase_index(B) <= phase_index(A) + 1` when `## Phases` is declared), iterative transitive reduction (preserving user-declared `Gate nodes:` and per-edge `ID!` pinned links as dashed edges with `gate` badges), valid parent/sub-node references, and `Done:` / `Verified:` status consistency on every load and live edit.
   - Pairs automated structural validation with [`SKILL.md`](SKILL.md)'s mandatory line-by-line semantic dependency audit and two-rule iterative DAG simplification (funneling cross-phase dependencies into an upper-bound task in the next phase, then removing implied direct edges until stabilized) so graphs stay clean and no downstream consumer ever bypasses an essential upstream prerequisite.
@@ -37,13 +37,13 @@ This tool and methodology were created as the live engineering progress tracker 
 - **Optional Off-DAG Cross-Review Behind the Frontier (Multi-Vendor or Single-Vendor):**
   - On first invocation, asks the user concisely which optional features to enable (including off-DAG [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md), `1x -> 8x` scaling benchmarks, coverage/negative-control options, edge simplification overrides, live visualizer, and worker parallelism).
   - Supports both multi-vendor cross-review (preferred when multiple providers are installed) and single-vendor independent-instance mode (with harness, model, and effort-level discovery handled by `cross-review.md`), batching reviews at cohesive architectural boundaries behind the sealed frontier (`N - 1`) without ever blocking the forward DAG.
-- **Zero Build Step:** Runs directly on Node.js >= 22.6 using native TypeScript type stripping (`d3-dag` is the sole runtime dependency) and stores layout caches outside the target repository.
+- **Native Rust Binary (Zero Node.js, Tiny Memory Footprint):** Compiles to a single self-contained Rust executable with embedded browser assets, pure-Rust Sugiyama layout + PAV narrowing, and pure-`std` HTTP/1.1 + SSE server (~4–6 MB RSS vs ~95 MB under Node.js), storing layout caches outside the target repository.
 
 ---
 
 ## Installation
 
-Clone the repository and run `./install.sh` to install the `make-no-mistakes` skill into **Claude Code**, **Codex**, and **Antigravity** and install the live viewer dependencies (`Node.js >= 22.6` required):
+Clone the repository and run `./install.sh` to build the Rust viewer (`cargo` required; install via [rustup](https://rustup.rs)) and install the `make-no-mistakes` skill into **Claude Code**, **Codex**, and **Antigravity**:
 
 ```bash
 git clone https://github.com/zedlanguage/make-no-mistakes.git
@@ -51,7 +51,7 @@ cd make-no-mistakes
 ./install.sh
 ```
 
-By default, `./install.sh` runs `npm install` (when `node_modules` is not yet present) and symlinks this checkout into all three standard skill directories so `git pull` keeps every tool up to date:
+By default, `./install.sh` runs `cargo build --release` (when `target/release/make-no-mistakes` is not yet built) and symlinks this checkout into all three standard skill directories so `git pull` keeps every tool up to date:
 
 | Tool | Skill discovery directory |
 |---|---|
@@ -66,11 +66,11 @@ By default, `./install.sh` runs `npm install` (when `node_modules` is not yet pr
 ./install.sh --claude
 ./install.sh --codex --antigravity
 
-# Copy files instead of symlinking, or overwrite an existing non-symlink directory:
+# Copy files (and built binary) instead of symlinking, or overwrite an existing non-symlink directory:
 ./install.sh --copy --force
 
-# Skip `npm install` (skill files only):
-./install.sh --no-npm
+# Skip `cargo build --release` (skill files only):
+./install.sh --no-build
 
 # Uninstall from all (or selected) tools:
 ./install.sh --uninstall
@@ -82,11 +82,11 @@ By default, `./install.sh` runs `npm install` (when `node_modules` is not yet pr
 ## Quickstart
 
 ```bash
-# Try the bundled sample project right away:
-npm start
+# Build and try the bundled sample project right away:
+cargo run --release
 
-# Or point the live viewer at any project's plan_dag.md:
-node src/server.ts \
+# Or launch the compiled binary against any project's plan_dag.md:
+./target/release/make-no-mistakes \
   --plan /path/to/your-project/docs/plan_dag.md \
   --repo /path/to/your-project \
   --port 4317
@@ -102,7 +102,7 @@ Open `http://127.0.0.1:4317/` in your browser.
 To run detached in the background:
 
 ```bash
-setsid -f node src/server.ts \
+setsid -f ./target/release/make-no-mistakes \
   --plan /path/to/your-project/docs/plan_dag.md \
   --repo /path/to/your-project \
   --port 4317 > /tmp/make-no-mistakes.log 2>&1
@@ -178,9 +178,7 @@ To install globally for Claude Code, Codex, and Antigravity, run `./install.sh` 
 ## Running Tests
 
 ```bash
-npm test
-# or directly:
-node --test src/*.test.ts
+cargo test
 ```
 
 ## License

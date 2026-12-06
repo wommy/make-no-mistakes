@@ -222,7 +222,7 @@ commit or batched wave seal. Every transition (`Ready -> Active`,
 `Active -> Verifying`, `Verifying -> Active` on review rework,
 `Verifying -> Verified`, `Verified -> Done`, `Blocked`, or phase transition)
 must be written to `docs/plan_dag.md` right when it happens so the live
-visualizer (`fs.watch` + SSE) always reflects real-time execution state.
+visualizer (OS file watcher + SSE) always reflects real-time execution state.
 
 ### 2.4 Fine-Grained Task / Module Sub-DAGs (`## Module sub-DAGs`)
 
@@ -614,19 +614,26 @@ First-Invocation Onboarding and Section 4.5):
 
 ## 6. Running and Validating the Live Visualizer
 
-Requires Node.js >= 22.6 (native TypeScript type stripping, zero build step).
+The live DAG viewer is a self-contained native Rust binary (zero Node.js
+runtime, minimal memory footprint, embedded browser assets).
+
+### Build once (done automatically by `./install.sh`)
+
+```bash
+cd <skill-dir> && cargo build --release
+```
 
 ### Start the live server
 
 ```bash
 # Foreground
-node <skill-dir>/src/server.ts \
+<skill-dir>/target/release/make-no-mistakes \
   --plan /path/to/project/docs/plan_dag.md \
   --repo /path/to/project \
   --port 4317
 
 # Detached background daemon (persists across shell exits)
-setsid -f node <skill-dir>/src/server.ts \
+setsid -f <skill-dir>/target/release/make-no-mistakes \
   --plan /path/to/project/docs/plan_dag.md \
   --repo /path/to/project \
   --port 4317 > /tmp/dag-viewer.log 2>&1
@@ -648,22 +655,23 @@ After editing `docs/plan_dag.md` or starting the server, verify:
 
 ```bash
 # Confirm HTTP 200 and zero validation problems (cycles, bad levels, redundant edges, bad statuses)
-curl -sf http://127.0.0.1:4317/api/state | node -e '
-  const s = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  console.log({ title: s.title, ...s.summary, problems: s.problems });
-  if (s.problems.length > 0) process.exit(1);
+curl -sf http://127.0.0.1:4317/api/state | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+print({"title": s["title"], **s["summary"], "problems": s["problems"]})
+sys.exit(1 if s["problems"] else 0)
 '
 ```
 
 HTTP endpoints:
 - `GET /` — Interactive browser UI (auto-updates live over SSE when `plan_dag.md` changes).
-- `GET /api/state` — Full JSON state (`title`, `statusMarkdown`, `statusHtml`, `summary`, `nodes` including per-item `completedAt`/`completionOrder`/`completionMarkdown`/`completionHtml`, `problems`, `machine`).
+- `GET /api/state` — Full JSON state (`title`, `statusMarkdown`, `statusHtml`, `summary`, `nodes` including `gate`/`pinnedNeeds`/`negativeControl` and per-item `completedAt`/`completionOrder`/`completionMarkdown`/`completionHtml`, `problems`, `machine`).
 - `GET /api/layout?mode=compound|compact` — Layout worker freshness/status.
 - `POST /api/layout` — Compute or fetch cached compound/compact Sugiyama layout.
-- `GET /api/events` — Server-Sent Events stream (`fs.watch` + 2s mtime fallback + 25s heartbeat).
+- `GET /api/events` — Server-Sent Events stream (OS file watch + 2s mtime fallback + 25s heartbeat).
 
 ### Run the viewer test suite
 
 ```bash
-cd <skill-dir> && node --test src/*.test.ts
+cd <skill-dir> && cargo test
 ```

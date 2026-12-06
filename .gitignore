@@ -1,5 +1,5 @@
-# Dependencies
-node_modules/
+# Rust build artifacts
+/target/
 
 # Build, cache, and runtime logs
 build/

@@ -9,12 +9,12 @@ WANT_CODEX=0
 WANT_ANTIGRAVITY=0
 USE_COPY=0
 FORCE=0
-NO_NPM=0
+NO_BUILD=0
 UNINSTALL=0
 
 usage() {
   cat <<'EOF'
-Install the make-no-mistakes skill and live DAG viewer into Claude Code, Codex, and Antigravity.
+Install the make-no-mistakes skill and Rust live DAG viewer into Claude Code, Codex, and Antigravity.
 
 Usage:
   ./install.sh [options]
@@ -25,9 +25,9 @@ Target selection (default: install into all three tools):
   --antigravity   Target Antigravity (${GEMINI_HOME:-$HOME/.gemini}/skills/make-no-mistakes)
 
 Mode options:
-  --copy          Copy files into each target directory instead of symlinking
+  --copy          Copy files (and built binary) into each target directory instead of symlinking
   --force         Overwrite existing non-symlink files or directories
-  --no-npm        Skip running `npm install` for the live viewer dependencies
+  --no-build      Skip building the Rust viewer binary (`cargo build --release`)
   --uninstall     Remove make-no-mistakes from the selected tool skill directories
   -h, --help      Show this help text
 EOF
@@ -50,8 +50,8 @@ while [[ $# -gt 0 ]]; do
     --force)
       FORCE=1
       ;;
-    --no-npm)
-      NO_NPM=1
+    --no-build)
+      NO_BUILD=1
       ;;
     --uninstall)
       UNINSTALL=1
@@ -94,32 +94,33 @@ if [[ $WANT_ANTIGRAVITY -eq 1 ]]; then
   LABELS+=("Antigravity")
 fi
 
-ensure_npm_deps() {
-  if [[ $NO_NPM -eq 1 || $UNINSTALL -eq 1 ]]; then
+ensure_rust_binary() {
+  if [[ $NO_BUILD -eq 1 || $UNINSTALL -eq 1 ]]; then
     return 0
   fi
-  if [[ -d "$SCRIPT_DIR/node_modules" ]]; then
+  if [[ -x "$SCRIPT_DIR/target/release/make-no-mistakes" ]]; then
     return 0
   fi
-  if ! command -v npm >/dev/null 2>&1; then
-    echo "error: npm not found; install Node.js >= 22.6 or re-run with --no-npm" >&2
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "error: cargo not found; install Rust (https://rustup.rs) or re-run with --no-build" >&2
     exit 1
   fi
-  echo "Installing viewer dependencies in $SCRIPT_DIR..."
-  (cd "$SCRIPT_DIR" && npm install --no-audit --no-fund)
+  echo "Building Rust DAG viewer in $SCRIPT_DIR..."
+  (cd "$SCRIPT_DIR" && cargo build --release)
 }
 
 copy_skill_tree() {
   local dest="$1"
   mkdir -p "$dest"
   local item
-  for item in SKILL.md README.md LICENSE package.json package-lock.json src examples assets; do
+  for item in SKILL.md README.md LICENSE Cargo.toml Cargo.lock src web examples assets; do
     if [[ -e "$SCRIPT_DIR/$item" ]]; then
       cp -R "$SCRIPT_DIR/$item" "$dest/$item"
     fi
   done
-  if [[ $NO_NPM -eq 0 && -d "$SCRIPT_DIR/node_modules" ]]; then
-    cp -R "$SCRIPT_DIR/node_modules" "$dest/node_modules"
+  if [[ $NO_BUILD -eq 0 && -x "$SCRIPT_DIR/target/release/make-no-mistakes" ]]; then
+    mkdir -p "$dest/target/release"
+    cp "$SCRIPT_DIR/target/release/make-no-mistakes" "$dest/target/release/make-no-mistakes"
   fi
 }
 
@@ -194,7 +195,7 @@ uninstall_target() {
   fi
 }
 
-ensure_npm_deps
+ensure_rust_binary
 
 for i in "${!TARGETS[@]}"; do
   if [[ $UNINSTALL -eq 1 ]]; then
@@ -207,5 +208,5 @@ done
 if [[ $UNINSTALL -eq 0 ]]; then
   echo ""
   echo "Done. Launch the live DAG viewer with:"
-  echo "  node $SCRIPT_DIR/src/server.ts --plan /path/to/your-project/docs/plan_dag.md --port 4317"
+  echo "  $SCRIPT_DIR/target/release/make-no-mistakes --plan /path/to/your-project/docs/plan_dag.md --port 4317"
 fi
