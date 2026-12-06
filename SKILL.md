@@ -470,25 +470,35 @@ already been sealed.
 
 ## 5. Wave-Batched Multi-Agent Execution Discipline
 
-Run work in clean inside-out waves drawn strictly from **`Ready`** macro items
-after completing the Section 3 dependency audit (and asking the user whether to
-enable off-DAG multi-LLM `cross-review` behind the sealed frontier per
-Section 4.5):
+Run work in clean inside-out waves drawn strictly from **`Ready`** macro goals
+and their **`Ready`** task sub-nodes after completing the Section 3 dependency
+audit (and asking the user whether to enable off-DAG multi-LLM `cross-review`
+behind the sealed frontier per Section 4.5):
 
-1. **Strict disjoint ownership:** Assign each parallel worker exclusive
+1. **Strict DAG-order execution with maximal frontier parallelism:** Complete
+   tasks and goals **strictly in DAG partial order** — never schedule a goal or
+   task before all of its upstream prerequisites in `docs/plan_dag.md` are
+   `Done:`. Within the currently unblocked (`Ready`) frontier, maximize
+   parallelism up to the width allowed by the DAG's partial ordering, available
+   CPU cores / memory, and any resource-limit constraints specified by the user
+   (for example, reserved OS cores, concurrency caps, or build-queue limits).
+   Collect completed file-disjoint tasks from a parallel frontier batch together
+   into shared build/test/coverage/benchmark runs where practical so per-task
+   build startup overhead is minimized without weakening any verification gate.
+2. **Strict disjoint ownership:** Assign each parallel worker exclusive
    directories/modules from the `Files` column. Keep `docs/plan_dag.md` owned
    by one steward (or the coordinator) during a wave so parallel workers never
    conflict on it.
-2. **Enforce the Merge-and-Seal Rule:** Never build downstream items on
+3. **Enforce the Merge-and-Seal Rule:** Never build downstream items on
    unverified or unmerged code; downstream items stay unstarted until every
    prerequisite has passed full tests and scaling benchmarks, been merged, and
    is sealed as `Done:` on `main` (Section 4.4).
-3. **Independent V-model verification before landing:** Every completed item is
+4. **Independent V-model verification before landing:** Every completed item is
    audited by a separate verifier (algorithmic soundness, edge cases,
    lint/format/doc, correctness and completeness tests targeting near-perfect
    to perfect coverage, and separate-tree `1x -> 8x` scaling checks per
    Section 4) before transitioning to `Verified:`.
-4. **Mandatory live updates to `docs/plan_dag.md`, `## Status`, and `## Completion log` on EVERY state transition (never batch or defer to `Done:`):**
+5. **Mandatory live updates to `docs/plan_dag.md`, `## Status`, and `## Completion log` on EVERY state transition (never batch or defer to `Done:`):**
    - **Every task (sub-node), goal (macro item), or phase status change MUST be written to `docs/plan_dag.md` immediately when the state changes** — including during parallel authoring or batched integration waves — so the live visualizer never appears stale.
    - Worker starts or resumes a task/goal -> immediately mark the goal and active sub-node(s) `Active [worker]:`.
    - Worker finishes authoring and hands off for review / batched verification -> immediately flip to `Verifying [auditor]:` (or `Verifying:` when queued for a batched integration run).
