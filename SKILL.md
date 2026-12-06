@@ -157,6 +157,15 @@ Consistency invariants enforced by the plan reader and validator:
 - A `Verified:` macro item must have all its module sub-nodes marked `Done:` or
   `Verified:`.
 
+**Mandatory immediate state updates:** You **MUST** update `docs/plan_dag.md`
+immediately on **any** status change of **any** task (module sub-node), goal
+(macro item), or phase — NEVER defer DAG status edits until a final `Done:`
+commit or batched wave seal. Every transition (`Ready -> Active`,
+`Active -> Verifying`, `Verifying -> Active` on review rework,
+`Verifying -> Verified`, `Verified -> Done`, `Blocked`, or phase transition)
+must be written to `docs/plan_dag.md` right when it happens so the live
+visualizer (`fs.watch` + SSE) always reflects real-time execution state.
+
 ### 2.4 Fine-Grained Task / Module Sub-DAGs (`## Module sub-DAGs`)
 
 Decompose **every** goal-level item in `## Items by level` into its internal
@@ -479,21 +488,15 @@ Section 4.5):
    lint/format/doc, correctness and completeness tests targeting near-perfect
    to perfect coverage, and separate-tree `1x -> 8x` scaling checks per
    Section 4) before transitioning to `Verified:`.
-4. **Update `docs/plan_dag.md`, `## Status`, and `## Completion log` on every transition:**
-   - Worker starts -> `Active [worker]:` (and mark root sub-nodes `Active`).
-   - Worker finishes -> `Verifying [auditor]:` (mark completed leaf sub-nodes
-     `Done:`, top integration sub-node `Verifying [auditor]:`).
-   - Auditor requests fixes -> flip back to `Active [worker]:` on the macro
-     item and affected sub-nodes.
-   - Auditor posts PASS -> flip to `Verified:` (no `@auditor` pill!).
-   - Wave lands cleanly on `main` -> flip all wave items and sub-nodes to
-     `Done:`, append a timestamped `## Completion log` entry for every newly
-     completed macro item (recording tests written/passing, coverage,
-     `1x -> 8x` scaling factor, and issues encountered and solved), update
-     `Current wave:`, and commit/push the whole wave together.
-   - On **every** change to what is currently being worked on, update the
-     `## Status` narrative so the live **Status** box above **Live queue**
-     always reflects current focus and recent progress.
+4. **Mandatory live updates to `docs/plan_dag.md`, `## Status`, and `## Completion log` on EVERY state transition (never batch or defer to `Done:`):**
+   - **Every task (sub-node), goal (macro item), or phase status change MUST be written to `docs/plan_dag.md` immediately when the state changes** — including during parallel authoring or batched integration waves — so the live visualizer never appears stale.
+   - Worker starts or resumes a task/goal -> immediately mark the goal and active sub-node(s) `Active [worker]:`.
+   - Worker finishes authoring and hands off for review / batched verification -> immediately flip to `Verifying [auditor]:` (or `Verifying:` when queued for a batched integration run).
+   - Auditor requests fixes -> immediately flip back to `Active [worker]:` on the affected goal and sub-node(s).
+   - Auditor posts PASS -> immediately flip to `Verified:` (no `@auditor` pill!).
+   - Any task/goal hits an explicit blocker -> immediately mark `Blocked [reason]:` (and flip back to `Active [worker]:` once unblocked).
+   - Wave lands cleanly on `main` -> immediately flip all landed goals and sub-nodes to `Done:`, update any completed phase state, append a timestamped `## Completion log` entry for every newly completed macro item (recording tests written/passing, coverage, `1x -> 8x` scaling factor, and issues encountered and solved), update `Current wave:`, and commit/push the whole wave together.
+   - On **every** status change to any task, goal, or phase, also keep `## Status` current so the live **Status** box above **Live queue** always matches the live DAG nodes.
 
 ---
 
