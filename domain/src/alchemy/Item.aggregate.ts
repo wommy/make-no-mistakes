@@ -81,6 +81,10 @@ export class Item extends Domain.Aggregate("Item", {
       return [new Sealed({ sealedAt: new Date().toISOString(), notes: cmd.notes })]
     },
   },
+  invariants: {
+    NeverFlaky: (s) => s._tag !== "Verified" && s._tag !== "Done" || ("deterministic" in s ? isPerfect(s) : true),
+    NeedsAreStrings: (s) => Array.isArray(s.needs),
+  },
   evolve: {
     BecameReady: (s) => ({ _tag: "Ready" as const, needs: s.needs }),
     Claimed: (s, e) => ({ _tag: "Active" as const, needs: s.needs, worker: e.worker }),

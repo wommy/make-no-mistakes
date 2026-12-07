@@ -21,6 +21,7 @@ import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
 import { VerifyItemLive, VerifyItem } from "./VerifyItem.saga.ts"
 import { PlanMarkdownLive, MemoryPlanStore, PlanStore } from "./PlanMarkdown.projection.ts"
 import { PlanFeed, StatusChanged } from "./PlanFeed.stream.ts"
+import { PlanRows, PlanRowsLive } from "./PlanRows.query.ts"
 import { ItemStatus } from "./ItemStatus.view.ts"
 
 const story = Story.make(Plan)
@@ -29,7 +30,7 @@ const b = ItemId.make("R0-02")
 const c = ItemId.make("R0-03")
 
 const driven = Story.make(Plan, {
-  layer: Layer.mergeAll(AdvanceItemLive, VerifyItemLive, PlanMarkdownLive, BenchmarkLive).pipe(
+  layer: Layer.mergeAll(AdvanceItemLive, VerifyItemLive, PlanMarkdownLive, PlanRowsLive, BenchmarkLive).pipe(
     Layer.provide(Layer.succeed(PlanStore, MemoryPlanStore)),
   ),
   stub: [Benchmark],
@@ -82,6 +83,7 @@ await run("policy starts the saga; stream records the path", () =>
     Story.view(ItemStatus, item, { status: "Done", notes: "sealed by policy" }),
     Story.saga(VerifyItem, a, { _tag: "Completed", result: undefined } as any),
     Story.streamed(PlanFeed, item, new StatusChanged({ itemId: a, status: "BecameReady" })),
+    Story.query(PlanRows, { itemId: a }, [{ kind: "BecameReady" }]),
   ),
 )
 
