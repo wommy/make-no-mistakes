@@ -25,4 +25,6 @@ export class ClaimOne extends Domain.Decision(Claim, {
     if (hold.state._tag === "Holding") return yield* new AlreadyClaimed({ worker: cmd.worker, holding: hold.state.itemId })
     return [item.record(new Claimed({ worker: cmd.worker })), hold.record(new Held({ itemId: cmd.itemId }))]
   }),
+  transitions: ({ before, after, events }) =>
+    events.length === 0 || (before.item._tag === "Ready" && after.item._tag === "Active" && before.hold._tag === "Free" && after.hold._tag === "Holding"),
 }) {}

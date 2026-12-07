@@ -26,4 +26,6 @@ export class MergeWhenAllDone extends Domain.Decision(MergeWave, {
     }
     return [wave.record(new WaveMerged())]
   },
+  transitions: ({ before, after, events }) =>
+    events.length === 0 || (before.wave._tag === "Verifying" && after.wave._tag === "Merged"),
 }) {}

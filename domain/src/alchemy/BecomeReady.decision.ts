@@ -29,4 +29,6 @@ export class ReadyWhenNeedsDone extends Domain.Decision(BecomeReady, {
     if (waiting.length > 0) return new NeedsNotDone({ itemId: cmd.itemId, waiting })
     return [item.record(new BecameReady())]
   },
+  transitions: ({ before, after, events }) =>
+    events.length === 0 || (before.item._tag === "Planned" && after.item._tag === "Ready"),
 }) {}

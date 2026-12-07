@@ -17,6 +17,7 @@ import { CurrentActor } from "./CurrentActor.context.ts"
 import * as Effect from "effect/Effect"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
 import { FailVerification, VerificationFailed } from "./FailVerification.command.ts"
+import { ClaimExpired } from "./Release.command.ts"
 
 const Verification = Schema.Struct({
   testsPassed: Schema.Number,
@@ -53,7 +54,7 @@ export class Item extends Domain.Aggregate("Item", {
   state: State,
   initial: { _tag: "Planned" },
   commands: [SubmitForAudit, AuditPass, Seal, FailVerification],
-  events: [BecameReady, Claimed],
+  events: [BecameReady, Claimed, ClaimExpired],
   keyOf: (cmd) => cmd.itemId,
   decide: {
 Claim: Effect.fn(function* (s) {
@@ -95,6 +96,7 @@ Claim: Effect.fn(function* (s) {
   evolve: {
     BecameReady: () => ({ _tag: "Ready" as const }),
     Claimed: (_, e) => ({ _tag: "Active" as const, worker: e.worker }),
+    ClaimExpired: (s) => (s._tag === "Active" ? { _tag: "Ready" as const } : s),
     SubmittedForAudit: (_, e) => ({ _tag: "Verifying" as const, auditor: e.auditor }),
     AuditPassed: (s, e) => ({
       _tag: "Verified" as const,
