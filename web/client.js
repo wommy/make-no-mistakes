@@ -2225,6 +2225,3 @@ events.addEventListener("error", () => lost());
 setInterval(() => {
   if (document.visibilityState === "visible") void refresh();
 }, TICK_MS);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void refresh();
-});

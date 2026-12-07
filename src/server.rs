@@ -11,8 +11,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{AccessKind, AccessMode, ModifyKind};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::cli::ServerConfig;
 use crate::layout::{compute_default_layout, now_ms, Graph, Layout, Layouts};
@@ -64,8 +66,30 @@ fn fallback_asset(name: &str) -> Option<&'static [u8]> {
     }
 }
 
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher.finalize().into()
+}
+
+/// Returns true only for filesystem events that may modify/create/remove/rename a file.
+/// Ignores read-only `Access(Open)` / `Access(Close(Read))` (which Linux `inotify` emits
+/// on every `open()`/`read()`, including our own `fs::read()`, `git`, and `rustc include_str!`)
+/// as well as metadata-only `Modify(Metadata(_))` (`atime` updates).
+fn is_mutation_event(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
+            | EventKind::Remove(_)
+            | EventKind::Access(AccessKind::Close(AccessMode::Write))
+            | EventKind::Any
+    )
+}
+
 struct CachedAsset {
     sig: (u128, u64),
+    hash: [u8; 32],
     bytes: Vec<u8>,
 }
 
@@ -100,11 +124,13 @@ impl WebAssets {
                     }
                 }
                 if let Ok(bytes) = fs::read(&path) {
+                    let hash = sha256_bytes(&bytes);
                     let mut cache = self.cache.lock().unwrap();
                     cache.insert(
                         name.to_string(),
                         CachedAsset {
                             sig,
+                            hash,
                             bytes: bytes.clone(),
                         },
                     );
@@ -140,16 +166,22 @@ impl WebAssets {
             }
             let path = entry.path();
             if let (Some(sig), Ok(bytes)) = (file_sig(&path), fs::read(&path)) {
-                present.push((name, sig, bytes));
+                let hash = sha256_bytes(&bytes);
+                present.push((name, sig, hash, bytes));
             }
         }
         let mut cache = self.cache.lock().unwrap();
         let names: std::collections::HashSet<&str> =
-            present.iter().map(|(n, _, _)| n.as_str()).collect();
+            present.iter().map(|(n, _, _, _)| n.as_str()).collect();
         cache.retain(|k, _| names.contains(k.as_str()));
-        for (name, sig, bytes) in present {
-            cache.insert(name, CachedAsset { sig, bytes });
+        for (name, sig, hash, bytes) in present {
+            cache.insert(name, CachedAsset { sig, hash, bytes });
         }
+    }
+
+    fn content_hashes(&self) -> BTreeMap<String, [u8; 32]> {
+        let cache = self.cache.lock().unwrap();
+        cache.iter().map(|(k, v)| (k.clone(), v.hash)).collect()
     }
 
     fn dir_signature(&self) -> Option<Vec<(String, u128, u64)>> {
@@ -442,6 +474,9 @@ fn watch_dir(dir: &Path, names: Vec<String>, sse: Arc<SseHub>) -> Option<Recomme
     }
     let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
         let Ok(ev) = res else { return };
+        if !is_mutation_event(&ev.kind) {
+            return;
+        }
         let matched = ev.paths.iter().any(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
@@ -462,6 +497,9 @@ fn watch_web_dir(dir: &Path, sse: Arc<SseHub>) -> Option<RecommendedWatcher> {
     }
     let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
         let Ok(ev) = res else { return };
+        if !is_mutation_event(&ev.kind) {
+            return;
+        }
         let matched = ev.paths.iter().any(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
@@ -490,6 +528,7 @@ fn file_sig(path: &Path) -> Option<(u128, u64)> {
 fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf, assets: Arc<WebAssets>) {
     let mut last_plan_sig = file_sig(&plan_path);
     let mut last_web_sig = assets.dir_signature();
+    let mut last_web_hashes = assets.content_hashes();
     let mut last_poll = Instant::now();
     let mut last_ping = Instant::now();
     let debounce = Duration::from_millis(DEBOUNCE_MS);
@@ -552,9 +591,15 @@ fn run_ticker(sse: Arc<SseHub>, plan_path: PathBuf, assets: Arc<WebAssets>) {
         }
         if emit_assets {
             assets.reload_all();
-            sse.broadcast(b"event: reload\ndata: assets\n\n");
+            last_web_sig = assets.dir_signature();
+            let cur_hashes = assets.content_hashes();
+            if cur_hashes != last_web_hashes {
+                last_web_hashes = cur_hashes;
+                sse.broadcast(b"event: reload\ndata: assets\n\n");
+            }
         }
         if emit_plan {
+            last_plan_sig = file_sig(&plan_path);
             sse.broadcast(b"data: change\n\n");
         }
 
@@ -1210,6 +1255,166 @@ mod tests {
         assert!(head.contains("text/javascript"));
         assert_eq!(String::from_utf8(body).unwrap(), "export const v = 2;");
 
+        app.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mutation_event_filter_ignores_reads_and_metadata_only() {
+        use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind, RenameMode};
+
+        assert!(!is_mutation_event(&EventKind::Access(AccessKind::Open(
+            AccessMode::Any
+        ))));
+        assert!(!is_mutation_event(&EventKind::Access(AccessKind::Close(
+            AccessMode::Read
+        ))));
+        assert!(!is_mutation_event(&EventKind::Access(AccessKind::Read)));
+        assert!(!is_mutation_event(&EventKind::Modify(
+            ModifyKind::Metadata(MetadataKind::Any)
+        )));
+        assert!(!is_mutation_event(&EventKind::Other));
+
+        assert!(is_mutation_event(&EventKind::Access(AccessKind::Close(
+            AccessMode::Write
+        ))));
+        assert!(is_mutation_event(&EventKind::Modify(ModifyKind::Data(
+            DataChange::Any
+        ))));
+        assert!(is_mutation_event(&EventKind::Modify(ModifyKind::Name(
+            RenameMode::To
+        ))));
+        assert!(is_mutation_event(&EventKind::Create(CreateKind::File)));
+        assert!(is_mutation_event(&EventKind::Remove(RemoveKind::File)));
+    }
+
+    #[test]
+    fn reads_and_single_edits_do_not_trigger_sse_refresh_loop() {
+        let dir = std::env::temp_dir().join(format!(
+            "mnm-no-loop-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let web_dir = dir.join("web");
+        fs::create_dir_all(&web_dir).unwrap();
+        let plan_copy = dir.join("plan_dag.md");
+        let cache_file = dir.join("cache.json");
+        let sample_md = include_str!("../examples/sample_plan_dag.md");
+        fs::write(&plan_copy, sample_md).unwrap();
+        fs::write(
+            web_dir.join("index.html"),
+            "<html><title>{{TITLE}}</title><body>v1</body></html>",
+        )
+        .unwrap();
+        fs::write(web_dir.join("style.css"), "body { color: red; }").unwrap();
+        fs::write(web_dir.join("client.js"), "console.log('v1');").unwrap();
+
+        let mut app = AppServer::start(ServerConfig {
+            plan_path: plan_copy.clone(),
+            repo_dir: None,
+            web_dir: Some(web_dir.clone()),
+            port: 0,
+            host: "127.0.0.1".into(),
+            title: "No Loop Demo".into(),
+            cache_path: cache_file,
+        })
+        .unwrap();
+        let addr = app.addr();
+
+        let mut sse = TcpStream::connect(addr).unwrap();
+        sse.set_read_timeout(Some(Duration::from_millis(150)))
+            .unwrap();
+        sse.write_all(b"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        let mut buf = [0u8; 4096];
+        let mut acc = String::new();
+        let init_deadline = Instant::now() + Duration::from_secs(3);
+        while !acc.contains("retry:") && Instant::now() < init_deadline {
+            if let Ok(n) = sse.read(&mut buf) {
+                if n > 0 {
+                    acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        }
+        assert!(acc.contains("retry:"));
+
+        // 1. Read-only operations (like `cargo build` / `include_str!` / `/api/state`) must emit 0 SSE events.
+        let _ = fs::read(web_dir.join("index.html")).unwrap();
+        let _ = fs::read(web_dir.join("style.css")).unwrap();
+        let _ = fs::read(web_dir.join("client.js")).unwrap();
+        let _ = fs::read(&plan_copy).unwrap();
+        assert_eq!(http_request(addr, "GET", "/api/state", None).0, 200);
+        assert_eq!(http_request(addr, "GET", "/client.js", None).0, 200);
+
+        let drain_for = |sse: &mut TcpStream, acc: &mut String, dur: Duration| {
+            let until = Instant::now() + dur;
+            let mut b = [0u8; 4096];
+            while Instant::now() < until {
+                if let Ok(n) = sse.read(&mut b) {
+                    if n > 0 {
+                        acc.push_str(&String::from_utf8_lossy(&b[..n]));
+                    }
+                }
+            }
+        };
+
+        drain_for(&mut sse, &mut acc, Duration::from_millis(650));
+        assert_eq!(
+            acc.matches("event: reload").count(),
+            0,
+            "read-only asset access triggered reload: {acc}"
+        );
+        assert_eq!(
+            acc.matches("data: change").count(),
+            0,
+            "read-only plan access triggered change: {acc}"
+        );
+
+        // 2. Single web asset edit must emit exactly ONE reload event (never self-retriggering via reload_all).
+        fs::write(web_dir.join("client.js"), "console.log('v2');").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while acc.matches("event: reload").count() == 0 && Instant::now() < deadline {
+            if let Ok(n) = sse.read(&mut buf) {
+                if n > 0 {
+                    acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        }
+        assert_eq!(acc.matches("event: reload").count(), 1);
+
+        // Simulate browser reload fetching assets + no-op write with identical bytes: still no extra reloads.
+        assert_eq!(http_request(addr, "GET", "/", None).0, 200);
+        assert_eq!(http_request(addr, "GET", "/client.js", None).0, 200);
+        fs::write(web_dir.join("client.js"), "console.log('v2');").unwrap();
+        drain_for(&mut sse, &mut acc, Duration::from_millis(750));
+        assert_eq!(
+            acc.matches("event: reload").count(),
+            1,
+            "asset reload looped or fired on unchanged bytes: {acc}"
+        );
+
+        // 3. Single plan edit + subsequent /api/state fetches must emit exactly ONE change event.
+        let updated = sample_md.replace("| 2 | P1-01 | Verified:", "| 2 | P1-01 | Done:");
+        fs::write(&plan_copy, updated).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while acc.matches("data: change").count() == 0 && Instant::now() < deadline {
+            if let Ok(n) = sse.read(&mut buf) {
+                if n > 0 {
+                    acc.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        }
+        assert_eq!(acc.matches("data: change").count(), 1);
+        assert_eq!(http_request(addr, "GET", "/api/state", None).0, 200);
+        assert_eq!(http_request(addr, "GET", "/api/state", None).0, 200);
+        drain_for(&mut sse, &mut acc, Duration::from_millis(750));
+        assert_eq!(
+            acc.matches("data: change").count(),
+            1,
+            "plan watcher self-triggered on /api/state read: {acc}"
+        );
+
+        drop(sse);
         app.close();
         let _ = fs::remove_dir_all(&dir);
     }
