@@ -1,140 +1,42 @@
 {
-  "version": 2,
-  "title": "One Effect aggregate",
-  "runtime": "effect@4 Graph + xstate-effect actor",
-  "rings": [
-    {
-      "id": "R0",
-      "title": "Aggregate"
-    },
-    {
-      "id": "R7",
-      "title": "Actor per item"
-    },
-    {
-      "id": "R8",
-      "title": "Graph decide"
-    },
-    {
-      "id": "R9",
-      "title": "Viewer feed"
-    }
-  ],
-  "goals": [
+  "version": 3,
+  "title": "Alchemy domain, dogfooded",
+  "runtime": "alchemy.run/domain + effect@4",
+  "items": [
     {
       "id": "R0-01",
-      "level": 0,
       "title": "Protocol schemas",
-      "needs": [],
-      "status": {
-        "tag": "Done"
-      }
+      "status": "Done"
+    },
+    {
+      "id": "R0-02",
+      "title": "Alchemy aggregate",
+      "status": "Done"
+    },
+    {
+      "id": "R0-03",
+      "title": "Need decision",
+      "status": "Done"
     },
     {
       "id": "R7-01",
-      "level": 1,
-      "title": "Actor per item",
-      "needs": [
-        "R0-01"
-      ],
-      "status": {
-        "tag": "Done"
-      }
+      "title": "Policy advances the item",
+      "status": "Done"
     },
     {
       "id": "R8-01",
-      "level": 2,
-      "title": "Graph.isAcyclic in decide",
-      "needs": [
-        "R0-01",
-        "R7-01"
-      ],
-      "status": {
-        "tag": "Done"
-      }
+      "title": "Graph decide refuses cycles",
+      "status": "Done"
     },
     {
       "id": "R9-01",
-      "level": 3,
-      "title": "Markdown for the viewer",
-      "needs": [
-        "R8-01"
-      ],
-      "status": {
-        "tag": "Done"
-      }
+      "title": "Viewer feed and query",
+      "status": "Done"
     }
   ],
-  "modules": [
-    {
-      "id": "R0-01:M-01",
-      "parent": "R0-01",
-      "title": "decideItem",
-      "needs": [],
-      "status": {
-        "tag": "Done"
-      }
-    },
-    {
-      "id": "R0-01:M-02",
-      "parent": "R0-01",
-      "title": "evolveItem",
-      "needs": [
-        "R0-01:M-01"
-      ],
-      "status": {
-        "tag": "Done"
-      }
-    }
-  ],
-  "rejected": [
-    {
-      "cmd": "Seal",
-      "error": "IllegalTransition:Planned"
-    },
-    {
-      "cmd": "NeedDeclared",
-      "error": "InvariantViolated:acyclic:cycle"
-    }
-  ],
-  "applied": [
-    "BecomeReady:R0-01",
-    "BecomeReady:R0-01:M-01",
-    "Claim:R0-01",
-    "Claim:R0-01:M-01",
-    "SubmitForAudit:R0-01",
-    "SubmitForAudit:R0-01:M-01",
-    "AuditPass:R0-01",
-    "AuditPass:R0-01:M-01",
-    "Seal:R0-01",
-    "Seal:R0-01:M-01",
-    "BecomeReady:R7-01",
-    "BecomeReady:R0-01:M-02",
-    "Claim:R7-01",
-    "Claim:R0-01:M-02",
-    "SubmitForAudit:R7-01",
-    "SubmitForAudit:R0-01:M-02",
-    "AuditPass:R7-01",
-    "AuditPass:R0-01:M-02",
-    "Seal:R7-01",
-    "Seal:R0-01:M-02",
-    "BecomeReady:R8-01",
-    "Claim:R8-01",
-    "SubmitForAudit:R8-01",
-    "AuditPass:R8-01",
-    "Seal:R8-01",
-    "BecomeReady:R9-01",
-    "Claim:R9-01",
-    "SubmitForAudit:R9-01",
-    "AuditPass:R9-01",
-    "Seal:R9-01"
-  ],
-  "actorTags": [
-    "ready",
-    "active",
-    "verifying",
-    "verified",
-    "done"
-  ],
-  "acyclic": true
+  "invariants": {
+    "NeverFlaky": true,
+    "StatusIsKnown": true,
+    "proved": true
+  }
 }
