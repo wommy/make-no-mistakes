@@ -1601,6 +1601,141 @@ function formatCompletedAt(iso) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
+function compareStatusUpdates(a, b) {
+  const ta =
+    typeof a.timestampMs === "number"
+      ? a.timestampMs
+      : a.timestamp
+        ? Date.parse(a.timestamp)
+        : NaN;
+  const tb =
+    typeof b.timestampMs === "number"
+      ? b.timestampMs
+      : b.timestamp
+        ? Date.parse(b.timestamp)
+        : NaN;
+  const aHas = Number.isFinite(ta);
+  const bHas = Number.isFinite(tb);
+  if (aHas && bHas && ta !== tb) return tb - ta;
+  if (aHas !== bHas) return aHas ? -1 : 1;
+  const oa = typeof a.order === "number" ? a.order : -1;
+  const ob = typeof b.order === "number" ? b.order : -1;
+  if (oa !== ob) return ob - oa;
+  return String(a.target ?? "").localeCompare(String(b.target ?? ""), undefined, { numeric: true });
+}
+
+let lastUpdatesKey = "";
+function renderSelectionUpdates(goal, sub) {
+  const key = sub ? `sub:${goal.id}/${sub.id}` : `goal:${goal.id}`;
+  const prevScroll = key === lastUpdatesKey ? queueBox.scrollTop : 0;
+  lastUpdatesKey = key;
+
+  const updates = [];
+  if (sub) {
+    for (const u of sub.statusUpdates ?? []) updates.push(u);
+  } else {
+    for (const sn of goal.subnodes) {
+      for (const u of sn.statusUpdates ?? []) updates.push(u);
+    }
+    for (const u of goal.statusUpdates ?? []) updates.push(u);
+    if (goal.completionHtml || goal.completedAt) {
+      const ms = goal.completedAt ? Date.parse(goal.completedAt) : NaN;
+      updates.push({
+        target: goal.id,
+        parent: goal.id,
+        subId: null,
+        state: "done",
+        stateLabel: "Done · milestone",
+        timestamp: goal.completedAt,
+        timestampMs: Number.isFinite(ms) ? ms : null,
+        order: goal.completionOrder ?? -1,
+        html: goal.completionHtml,
+      });
+    }
+  }
+  updates.sort(compareStatusUpdates);
+
+  const headingLabel = sub
+    ? `Status updates · ${goal.id}/${sub.id} (${updates.length})`
+    : `Status updates · ${goal.id} (${updates.length})`;
+  queueBox.replaceChildren(el("h2", "", headingLabel));
+
+  if (updates.length === 0) {
+    const emptyText = sub
+      ? `No status updates logged yet for ${goal.id}/${sub.id}.`
+      : `No status updates logged yet for tasks in ${goal.id}.`;
+    queueBox.append(el("p", "updates-empty", emptyText));
+    queueBox.scrollTop = 0;
+    return;
+  }
+
+  for (const u of updates) {
+    const stCls = u.state ?? "unstarted";
+    const card = el("article", `update-card ${stCls}`);
+    const topLine = el("div", "update-top");
+
+    if (!sub && u.subId) {
+      const taskBtn = el("button", "update-task-pill", u.subId);
+      taskBtn.type = "button";
+      taskBtn.title = `Select task ${goal.id}/${u.subId}`;
+      taskBtn.addEventListener("click", () => {
+        selectSub(goal.id, u.subId);
+        focusTarget(goal.id, u.subId);
+      });
+      topLine.append(taskBtn);
+    } else if (!sub) {
+      topLine.append(el("span", "update-goal-pill", goal.id));
+    }
+
+    if (u.stateLabel || u.state) {
+      const label = u.stateLabel ?? STATE_LABELS[u.state] ?? u.state;
+      topLine.append(el("span", `chip ${stCls}`, label));
+    }
+    if (u.timestamp) {
+      const ts = el("span", "queue-time", formatCompletedAt(u.timestamp));
+      ts.title = u.timestamp;
+      topLine.append(ts);
+    }
+    card.append(topLine);
+
+    if (u.html) {
+      const body = el("div", "update-body md-content");
+      body.innerHTML = u.html;
+      card.append(body);
+    }
+    queueBox.append(card);
+  }
+  queueBox.scrollTop = prevScroll;
+}
+
+function renderSidebar(s) {
+  if (selectedSub) {
+    const parent = nodeById.get(selectedSub.parent);
+    const sn = parent?.subnodes.find((item) => item.id === selectedSub.id);
+    if (parent && sn) {
+      statusBox.hidden = true;
+      showSubDetail(parent.id, sn.id);
+      renderSelectionUpdates(parent, sn);
+      return;
+    }
+    selectedSub = null;
+  }
+  if (selected) {
+    const goal = nodeById.get(selected);
+    if (goal) {
+      statusBox.hidden = true;
+      showDetail(goal.id);
+      renderSelectionUpdates(goal, null);
+      return;
+    }
+    selected = null;
+  }
+  lastUpdatesKey = "";
+  statusBox.hidden = false;
+  renderStatusBox(s);
+  renderLiveQueue(s);
+}
+
 function renderLiveQueue(s) {
   const prevScroll = queueBox.scrollTop;
   queueBox.replaceChildren(el("h2", "", "Live queue"));
@@ -1755,10 +1890,20 @@ function render(s) {
   }
   if (s.machine.load) stat(machine, "load", s.machine.load);
 
-  renderStatusBox(s);
-  renderLiveQueue(s);
-  if (selectedSub) showSubDetail(selectedSub.parent, selectedSub.id);
-  else if (selected) showDetail(selected);
+  if (selected && !nodeById.has(selected)) {
+    selected = null;
+    selectedSub = null;
+  } else if (
+    selectedSub &&
+    !nodeById.get(selectedSub.parent)?.subnodes.some((sn) => sn.id === selectedSub.id)
+  ) {
+    selectedSub = null;
+  }
+
+  renderSidebar(s);
+  if (!selected && !selectedSub && detail.querySelector(".problem-item") === null) {
+    detail.replaceChildren();
+  }
 }
 
 function makeJumpChip(id, badge) {
@@ -1831,6 +1976,10 @@ function showProblems() {
   if (!current || current.problems.length === 0) return;
   selected = null;
   selectedSub = null;
+  for (const [, card] of cards) card.classList.remove("selected");
+  updateFilterChips();
+  applyHighlightAndFilters();
+  renderSidebar(current);
   const heading = el("div", "detail-head");
   heading.append(el("h2", "", `Validation problems (${current.problems.length})`), makeDetailCloseBtn());
   detail.replaceChildren(heading);
@@ -1959,24 +2108,6 @@ function showDetail(id) {
     detail.append(negRow);
   }
 
-  if (n.completedAt || n.completionHtml) {
-    const cRow = el("div", "detail-group");
-    const cHead = el("div", "detail-completion-head");
-    cHead.append(el("span", "group-label", "Completion update:"));
-    if (n.completedAt) {
-      const ts = el("span", "queue-time", formatCompletedAt(n.completedAt));
-      ts.title = n.completedAt;
-      cHead.append(ts);
-    }
-    cRow.append(cHead);
-    if (n.completionHtml) {
-      const body = el("div", "detail-completion md-content");
-      body.innerHTML = n.completionHtml;
-      cRow.append(body);
-    }
-    detail.append(cRow);
-  }
-
   if (n.files.length > 0) {
     const fRow = el("div", "detail-group");
     fRow.append(el("span", "group-label", "Files / modules:"));
@@ -2023,8 +2154,7 @@ function selectSub(parentId, subId) {
   for (const [, card] of cards) card.classList.remove("selected");
   updateFilterChips();
   applyHighlightAndFilters();
-  if (current) renderLiveQueue(current);
-  showSubDetail(parentId, subId);
+  if (current) renderSidebar(current);
 }
 
 function select(id) {
@@ -2033,9 +2163,8 @@ function select(id) {
   for (const [cid, card] of cards) card.classList.toggle("selected", cid === id);
   updateFilterChips();
   applyHighlightAndFilters();
-  if (current) renderLiveQueue(current);
-  if (id) showDetail(id);
-  else detail.replaceChildren();
+  if (current) renderSidebar(current);
+  if (!id) detail.replaceChildren();
 }
 
 let lastGood = 0;

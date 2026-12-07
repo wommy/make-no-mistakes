@@ -72,3 +72,33 @@ Binary framing, hardware-accelerated CRC32C checksums, and unsigned/zigzag LEB12
 ### P0-03 — 2026-11-29T19:10Z
 
 Append-only write-ahead log, sparse LSN block index, and torn-write crash recovery replay sealed (`92/92` tests passing, `96.8%` lines / `98.5%` functions, `1x -> 8x` replay scaling `8.11x` work / `7.95x` heap bytes). Fixed a partial-tail recovery corner case where a torn CRC header overlapped a segment boundary during sequential replay.
+
+## Task status log
+
+### P1-01/reader — 2026-11-30T07:10Z [Active]
+
+Started implementing binary-search SSTable block reader and bounded LRU page cache.
+
+### P1-01/reader — 2026-11-30T08:45Z [Verifying]
+
+Implemented binary-search block lookup, prefix-restart decoding, and corrupt-block checksum negative controls (`41/41` tests passing, `97.4%` lines). Handed off for verification.
+
+### P1-01/reader — 2026-11-30T09:20Z [Verified]
+
+Passed independent audit and `1x -> 8x` lookup scaling check (`1.18x` `O(log n)` instructions, `0` unexpected heap allocations). Queued to land with Wave 2.
+
+### P1-02/merge — 2026-11-30T08:30Z [Active]
+
+Building K-way streaming merge-compaction runner with tombstone retention across active MVCC snapshots.
+
+### P1-02/merge — 2026-11-30T10:15Z [Verifying]
+
+Streaming K-way merge runner complete (`54/54` tests passing, `96.9%` lines); `@auditor` checking duplicate-key version ordering and L0 overlap edge cases.
+
+### P1-03/snapshot — 2026-11-30T08:05Z [Done]
+
+MVCC sequence-number snapshot pin registry merged and sealed (`29/29` tests, `99.1%` lines, `1x -> 8x` pin/unpin scaling `7.6x`).
+
+### P1-03/merge-iter — 2026-11-30T09:40Z [Active]
+
+`@worker-query` implementing min-heap multi-source range iterator across memtable and leveled SSTable readers with snapshot visibility filtering.

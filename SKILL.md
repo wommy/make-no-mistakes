@@ -119,7 +119,7 @@ before any worker commits to code.
 
 Keep the entire project roadmap and live status in one authoritative Markdown
 file (typically `docs/plan_dag.md`) with three core tables (one per planning
-level) plus optional `## Status` and `## Completion log` sections:
+level) plus `## Status`, `## Completion log`, and `## Task status log` sections:
 
 ### 2.1 Phase Band Titles (`## Phases`)
 
@@ -229,8 +229,10 @@ immediately on **any** status change of **any** task (module sub-node), goal
 commit or batched wave seal. Every transition (`Ready -> Active`,
 `Active -> Verifying`, `Verifying -> Active` on review rework,
 `Verifying -> Verified`, `Verified -> Done`, `Blocked`, or phase transition)
-must be written to `docs/plan_dag.md` right when it happens so the live
-visualizer (OS file watcher + SSE) always reflects real-time execution state.
+must be written to `docs/plan_dag.md` right when it happens — updating both the
+table row prefix and appending a timestamped entry to `## Task status log`
+(Section 2.7) — so the live visualizer (OS file watcher + SSE) always reflects
+real-time execution state.
 
 ### 2.4 Fine-Grained Task / Module Sub-DAGs (`## Module sub-DAGs`)
 
@@ -348,6 +350,57 @@ Rules for `## Completion log`:
   scaling gate does not apply (Section 4.3; never fabricate a scaling number
   when no benchmark was run) — any negative controls verified, and any notable
   issues encountered and solved during implementation or verification.
+
+### 2.7 Task Status Log (`## Task status log`)
+
+Maintain a top-level `## Task status log` section (typically at the end of
+`docs/plan_dag.md`, after `## Completion log`; aliases `## Status log` and
+`## Task log` are also accepted) recording every task state transition. When a
+user selects a **task** in the viewer, the sidebar hides the global **Status**
+and **Live queue** panels and shows **only** that task's status updates; when a
+user selects a **goal**, the sidebar hides the global panels and shows **only**
+the status updates from each task within that goal (plus any goal-level status
+or completion updates), always sorted in **decreasing chronological order**
+(newest at the top):
+
+```markdown
+## Task status log
+
+### P1-01/reader — 2026-11-30T07:10Z [Active]
+
+Started implementing binary-search SSTable block reader and bounded LRU page cache.
+
+### P1-01/reader — 2026-11-30T08:45Z [Verifying]
+
+Implemented block lookup and negative controls (`41/41` tests passing, `97.4%` lines). Handed off for independent verification.
+
+### P1-01/reader — 2026-11-30T09:20Z [Verified]
+
+Passed audit and `1x -> 8x` scaling check (`1.18x` `O(log n)` instructions). Queued to land.
+```
+
+Rules for `## Task status log`:
+- **Mandatory update on every task state change:** Every time a task changes
+  state (`Ready -> Active`, `Active -> Verifying`, `Verifying -> Active` on
+  rework, `Verifying -> Verified`, `Verified -> Done`, `Blocked`, or unblocked),
+  you **MUST** write a new timestamped status update for that task right when
+  the state transition occurs (describing what changed, what was built,
+  verified, fixed, or blocked, and any relevant test/coverage/scaling results).
+- **Append-only standard (newest displayed first):** Always **append** each new
+  entry to the end of `## Task status log` (never rewrite or delete earlier
+  entries, so full transition history is preserved cleanly). Regardless of
+  whether entries were appended or prepended in the file, the viewer always
+  sorts and renders updates in **decreasing chronological order** (newest
+  timestamp at the top, breaking ties in favor of the later-appended entry).
+- **Entry heading format:** Use `### <Parent>/<TaskId> — <ISO UTC timestamp> [<State>]`
+  (for example `### P1-02/merge — 2026-11-30T10:15Z [Verifying]`; goal-level
+  entries `### <GoalId> — <ISO UTC timestamp> [<State>]` are also accepted).
+  Every `<Parent>/<TaskId>` must match a task in `## Module sub-DAGs` (and
+  bare `<GoalId>` must match an item in `## Items by level`), and the same task
+  is expected to have multiple entries over its lifecycle.
+- **Heading-level rule:** Each entry ends at the next `### `, `## `, or `# `
+  line outside a fenced code block. Inside an entry, `####` through `######`
+  and general Markdown are supported and rendered as sanitized HTML.
 
 ---
 
@@ -616,15 +669,16 @@ First-Invocation Onboarding and Section 4.5):
    lint/format/doc, correctness and completeness tests targeting near-perfect
    to perfect coverage, and separate-tree `1x -> 8x` scaling checks per
    Section 4) before transitioning to `Verified:`.
-5. **Mandatory live updates to `docs/plan_dag.md`, `## Status`, and `## Completion log` on EVERY state transition (never batch or defer to `Done:`):**
+5. **Mandatory live updates to `docs/plan_dag.md`, `## Status`, `## Task status log`, and `## Completion log` on EVERY state transition (never batch or defer to `Done:`):**
    - **Every task (sub-node), goal (macro item), or phase status change MUST be written to `docs/plan_dag.md` immediately when the state changes** — including during parallel authoring or batched integration waves — so the live visualizer never appears stale.
-   - Worker starts or resumes a task/goal -> immediately mark the goal and active sub-node(s) `Active [worker]:`.
-   - Worker finishes authoring and hands off for review / batched verification -> immediately flip to `Verifying [auditor]:` (or `Verifying:` when queued for a batched integration run).
-   - Auditor requests fixes -> immediately flip back to `Active [worker]:` on the affected goal and sub-node(s).
-   - Auditor posts PASS -> immediately flip to `Verified:` (no `@auditor` pill!).
-   - Any task/goal hits an explicit blocker -> immediately mark `Blocked [reason]:` (and flip back to `Active [worker]:` once unblocked).
-   - Wave lands cleanly on `main` -> immediately flip all landed goals and sub-nodes to `Done:`, update any completed phase state, append a timestamped `## Completion log` entry for every newly completed macro item (recording tests written/passing, coverage, `1x -> 8x` scaling factor or `n/a (<reason>)`, and issues encountered and solved), update `Current wave:`, and commit/push the whole wave together.
-   - On **every** status change to any task, goal, or phase, also keep `## Status` current so the live **Status** box above **Live queue** always matches the live DAG nodes.
+   - **Every task state transition MUST also append a timestamped entry to `## Task status log`** (`### <Parent>/<TaskId> — <ISO UTC timestamp> [<State>]`, Section 2.7) describing the transition, work completed, review findings, blockers, or verification results; the viewer always displays these updates newest-first when a task or its parent goal is selected.
+   - Worker starts or resumes a task/goal -> immediately mark the goal and active sub-node(s) `Active [worker]:` and append an `[Active]` entry to `## Task status log`.
+   - Worker finishes authoring and hands off for review / batched verification -> immediately flip to `Verifying [auditor]:` (or `Verifying:` when queued for a batched integration run) and append a `[Verifying]` entry to `## Task status log`.
+   - Auditor requests fixes -> immediately flip back to `Active [worker]:` on the affected goal and sub-node(s) and append an `[Active]` entry to `## Task status log` summarizing the requested fixes.
+   - Auditor posts PASS -> immediately flip to `Verified:` (no `@auditor` pill!) and append a `[Verified]` entry to `## Task status log`.
+   - Any task/goal hits an explicit blocker -> immediately mark `Blocked [reason]:` and append a `[Blocked]` entry to `## Task status log` (and flip back to `Active [worker]:` with a new log entry once unblocked).
+   - Wave lands cleanly on `main` -> immediately flip all landed goals and sub-nodes to `Done:`, append `[Done]` entries to `## Task status log` for the sealed tasks, update any completed phase state, append a timestamped `## Completion log` entry for every newly completed macro item (recording tests written/passing, coverage, `1x -> 8x` scaling factor or `n/a (<reason>)`, and issues encountered and solved), update `Current wave:`, and commit/push the whole wave together.
+   - On **every** status change to any task, goal, or phase, also keep `## Status` current so the live **Status** box above **Live queue** always matches the live DAG nodes when nothing is selected.
 
 ---
 
@@ -684,7 +738,7 @@ sys.exit(1 if s["problems"] else 0)
 
 HTTP endpoints:
 - `GET /` — Interactive browser UI (auto-updates live over SSE when `plan_dag.md` changes).
-- `GET /api/state` — Full JSON state (`title`, `statusMarkdown`, `statusHtml`, `summary`, `nodes` including `gate`/`pinnedNeeds`/`negativeControl` and per-item `completedAt`/`completionOrder`/`completionMarkdown`/`completionHtml`, `problems`, `machine`).
+- `GET /api/state` — Full JSON state (`title`, `statusMarkdown`, `statusHtml`, `summary`, `nodes` including `gate`/`pinnedNeeds`/`negativeControl`/`statusUpdates`, per-subnode `statusUpdates`, and per-item `completedAt`/`completionOrder`/`completionMarkdown`/`completionHtml`, `problems`, `machine`).
 - `GET /api/layout?mode=compound|compact` — Layout worker freshness/status.
 - `POST /api/layout` — Compute or fetch cached compound/compact Sugiyama layout.
 - `GET /api/events` — Server-Sent Events stream (OS file watch + 2s mtime fallback + 25s heartbeat).

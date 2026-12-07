@@ -23,7 +23,7 @@ This tool and methodology were created as the live engineering progress tracker 
   - **2. Goal Level — Audited Milestone DAG (`## Items by level`):** Plan every goal-level milestone across every phase as a strictly acyclic, transitively reduced dependency graph with exact longest-path levels, disjoint file-ownership boundaries, and an optional `Negative control` column for per-node falsifiability cases (shown in the viewer Inspector and searchable).
   - **3. Task Level — Fine-Grained Sub-DAGs for Every Goal (`## Module sub-DAGs`):** Build out a fine-grained internal task/module sub-DAG for **every** goal-level item (zero unrefined goals) before writing implementation code — surfacing blind spots and hidden dependency cycles early while remaining easy to refine and adapt as implementation unfolds (switchable on the fly via `Sub-DAGs: On / Compact`).
 - **Real-Time Oversight as Implementation Unfolds:**
-  - **Live Status Box (`## Status`) & Reverse-Chronological Completion Log (`## Completion log`):** Renders an optional `## Status` Markdown section directly above **Live queue**, and displays timestamped completion status updates (tests written/passing, coverage, `1x -> 8x` scaling factors, and issues solved) inside vertically expanding **Completed** cards sorted newest-first, plus a content-hugging detail inspector when any item is selected.
+  - **Live Status Box (`## Status`), Per-Task Status Log (`## Task status log`), & Completion Log (`## Completion log`):** When nothing is selected, the sidebar renders the overall `## Status` summary above **Live queue** (with reverse-chronological **Completed** cards). When a **goal** or **task** is selected, the sidebar hides the overall status and live queue and instead displays only the chronological status updates (newest at top) for that task or across every task within that goal.
   - **Live Execution State Tracking:** Watch in real time what agents are actively building (`Active [worker]`), what is currently under independent review (`Verifying [auditor]`), what has passed verification and is queued to land (`Verified`, with no stale owner pill), what is automatically unblocked next (`Ready`), what is committed (`Done`), and what is `Waiting`, `Deferred`, or `Blocked`.
   - **Live Reload & Dependency Cones:** Watches `plan_dag.md` via native OS file notifications plus a 2-second mtime fallback and SSE push. Hover or click any macro milestone or internal module to trace its full upstream prerequisites and downstream dependents, inspect owned files and statuses, filter by phase or state, or search across IDs, modules, owners, and paths.
 - **Built-in Structural Validation & Mandatory Dependency Auditing:**
@@ -162,6 +162,16 @@ Current wave: Wave 2 (P1 Core Engine)
 ### P0-01 — 2026-11-28T18:00Z
 
 Workspace layout and CI checks sealed (`14/14` tests passing, `98.1%` lines, `1x -> 8x` scaling `7.6x`). Fixed non-deterministic path ordering in clean checkouts.
+
+## Task status log
+
+### P1-01/reader — 2026-11-29T09:15Z [Active]
+
+Started implementing binary-search block reader and LRU page cache.
+
+### P1-01/reader — 2026-11-29T11:30Z [Verified]
+
+Passed audit and `1x -> 8x` scaling check (`1.18x` `O(log n)` instructions); queued to land.
 ```
 
 ---

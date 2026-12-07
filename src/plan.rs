@@ -78,6 +78,36 @@ pub struct CompletionLogEntry {
     pub markdown: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskStatusLogEntry {
+    pub target: String,
+    pub parent: String,
+    pub sub_id: Option<String>,
+    pub state: Option<NodeState>,
+    pub state_label: Option<String>,
+    pub timestamp: Option<String>,
+    pub timestamp_ms: Option<i64>,
+    pub raw_timestamp: Option<String>,
+    pub invalid_timestamp: bool,
+    pub order: usize,
+    pub markdown: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusUpdate {
+    pub target: String,
+    pub parent: String,
+    pub sub_id: Option<String>,
+    pub state: Option<NodeState>,
+    pub state_label: Option<String>,
+    pub timestamp: Option<String>,
+    pub timestamp_ms: Option<i64>,
+    pub order: usize,
+    pub markdown: Option<String>,
+    pub html: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewSubNode {
@@ -94,6 +124,7 @@ pub struct ViewSubNode {
     pub negative_control: Option<String>,
     pub state: NodeState,
     pub ready: bool,
+    pub status_updates: Vec<StatusUpdate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -126,6 +157,7 @@ pub struct ViewNode {
     pub completion_order: Option<usize>,
     pub completion_markdown: Option<String>,
     pub completion_html: Option<String>,
+    pub status_updates: Vec<StatusUpdate>,
     pub subnodes: Vec<ViewSubNode>,
     pub subedges: Vec<SubEdge>,
 }
@@ -790,6 +822,286 @@ pub fn parse_completion_log(markdown: &str) -> Vec<CompletionLogEntry> {
     entries
 }
 
+fn parse_state_tag(raw: &str) -> (Option<NodeState>, Option<String>) {
+    let label = raw.trim();
+    if label.is_empty() {
+        return (None, None);
+    }
+    let first = label
+        .split(|c: char| c.is_ascii_whitespace() || matches!(c, '[' | ':' | '(' | '·' | '@'))
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let state = match first.as_str() {
+        "done" => Some(NodeState::Done),
+        "verified" => Some(NodeState::Verified),
+        "verifying" => Some(NodeState::Verifying),
+        "active" => Some(NodeState::Active),
+        "blocked" => Some(NodeState::Blocked),
+        "waiting" | "deferred" => Some(NodeState::Waiting),
+        "ready" | "unstarted" => Some(NodeState::Unstarted),
+        _ => None,
+    };
+    (state, Some(label.to_string()))
+}
+
+/// Extracts a matching trailing `[...]` tag (supporting nested brackets such as `[Active [worker]]`).
+fn split_trailing_bracket(s: &str) -> (&str, Option<&str>) {
+    let trimmed = s.trim();
+    if !trimmed.ends_with(']') {
+        return (trimmed, None);
+    }
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0usize;
+    let mut open_idx = None;
+    for i in (0..bytes.len()).rev() {
+        match bytes[i] {
+            b']' => depth += 1,
+            b'[' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    open_idx = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(open) = open_idx {
+        let left = trimmed[..open].trim();
+        let inside = trimmed[open + 1..trimmed.len() - 1].trim();
+        if !left.is_empty() && !inside.is_empty() {
+            return (left, Some(inside));
+        }
+    }
+    (trimmed, None)
+}
+
+fn parse_task_status_header(raw_header: &str) -> Option<(String, Option<String>, Option<String>)> {
+    let mut cleaned = raw_header.trim();
+    let without_hash = cleaned.trim_end_matches('#').trim_end();
+    if without_hash.len() < cleaned.len()
+        && !without_hash.is_empty()
+        && cleaned[without_hash.len()..].starts_with(|c: char| c.is_ascii_whitespace())
+    {
+        cleaned = without_hash;
+    }
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    // Standard form: `<target> — <timestamp> [<State>]` (or `<target> [<State>]`).
+    let (without_tail, mut state_raw) = split_trailing_bracket(cleaned);
+
+    // Also allow leading state tag before separator: `<target> [<State>] — <timestamp>`.
+    let mut header_for_ts = without_tail.to_string();
+    if state_raw.is_none() {
+        if let Some(ws_idx) = without_tail.find(char::is_whitespace) {
+            let target_tok = &without_tail[..ws_idx];
+            let rest = without_tail[ws_idx..].trim_start();
+            if rest.starts_with('[') {
+                let bytes = rest.as_bytes();
+                let mut depth = 0usize;
+                let mut close_idx = None;
+                for (idx, &b) in bytes.iter().enumerate() {
+                    if b == b'[' {
+                        depth += 1;
+                    } else if b == b']' {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            close_idx = Some(idx);
+                            break;
+                        }
+                    }
+                }
+                if let Some(close) = close_idx {
+                    let inside = rest[1..close].trim();
+                    let after = rest[close + 1..].trim();
+                    if !inside.is_empty() {
+                        state_raw = Some(inside);
+                        header_for_ts = if after.is_empty() {
+                            target_tok.to_string()
+                        } else {
+                            format!("{target_tok} {after}")
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    let (target, raw_ts) = parse_completion_header(&header_for_ts)?;
+    Some((target, raw_ts, state_raw.map(String::from)))
+}
+
+fn is_task_status_log_heading(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("##") else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+        return false;
+    }
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    matches!(
+        words.len(),
+        2 if (words[0].eq_ignore_ascii_case("status") || words[0].eq_ignore_ascii_case("task"))
+            && words[1].eq_ignore_ascii_case("log")
+    ) || matches!(
+        words.len(),
+        3 if words[0].eq_ignore_ascii_case("task")
+            && words[1].eq_ignore_ascii_case("status")
+            && words[2].eq_ignore_ascii_case("log")
+    )
+}
+
+/// Parses an optional `## Task status log` (also accepting `## Status log` or
+/// `## Task log`) section containing chronological `### <Parent>/<TaskId> — <ISO timestamp> [<State>]`
+/// (or goal-level `### <GoalId> — <ISO timestamp> [<State>]`) status updates.
+pub fn parse_task_status_log(markdown: &str) -> Vec<TaskStatusLogEntry> {
+    let normalized = markdown.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let mut fence_char = '\0';
+    let mut fence_len = 0usize;
+    let mut start = None;
+
+    for (i, &line) in lines.iter().enumerate() {
+        if fence_char != '\0' {
+            if match_fence_close(line, fence_char, fence_len) {
+                fence_char = '\0';
+                fence_len = 0;
+            }
+            continue;
+        }
+        if let Some((ch, len, _)) = match_fence_open(line) {
+            fence_char = ch;
+            fence_len = len;
+            continue;
+        }
+        if is_task_status_log_heading(line) {
+            start = Some(i + 1);
+            break;
+        }
+    }
+    let Some(start) = start else {
+        return Vec::new();
+    };
+
+    struct PendingTaskStatus<'a> {
+        target: String,
+        raw_ts: Option<String>,
+        raw_state: Option<String>,
+        body: Vec<&'a str>,
+    }
+
+    let mut entries = Vec::new();
+    let mut cur: Option<PendingTaskStatus<'_>> = None;
+    fence_char = '\0';
+    fence_len = 0;
+
+    let flush = |cur: &mut Option<PendingTaskStatus<'_>>, entries: &mut Vec<TaskStatusLogEntry>| {
+        if let Some(PendingTaskStatus {
+            target,
+            raw_ts,
+            raw_state,
+            body,
+        }) = cur.take()
+        {
+            let joined = body.join("\n");
+            let trimmed_body = joined.trim();
+            let parsed_ts = raw_ts.as_deref().and_then(parse_completion_timestamp);
+            let invalid_timestamp = raw_ts.is_some() && parsed_ts.is_none();
+            let (timestamp, timestamp_ms) = match parsed_ts {
+                Some((iso, ms)) => (Some(iso), Some(ms)),
+                None => (None, None),
+            };
+            let (state, state_label) = match raw_state.as_deref() {
+                Some(s) => parse_state_tag(s),
+                None => (None, None),
+            };
+            let (parent, sub_id) = match target.split_once('/') {
+                Some((p, sub)) => (p.trim().to_string(), Some(sub.trim().to_string())),
+                None => (target.clone(), None),
+            };
+            let order = entries.len();
+            entries.push(TaskStatusLogEntry {
+                target,
+                parent,
+                sub_id,
+                state,
+                state_label,
+                timestamp,
+                timestamp_ms,
+                raw_timestamp: raw_ts,
+                invalid_timestamp,
+                order,
+                markdown: if trimmed_body.is_empty() {
+                    None
+                } else {
+                    Some(trimmed_body.to_string())
+                },
+            });
+        }
+    };
+
+    for &line in &lines[start..] {
+        if fence_char != '\0' {
+            if let Some(ref mut pending) = cur {
+                pending.body.push(line);
+            }
+            if match_fence_close(line, fence_char, fence_len) {
+                fence_char = '\0';
+                fence_len = 0;
+            }
+            continue;
+        }
+        if let Some((ch, len, _)) = match_fence_open(line) {
+            fence_char = ch;
+            fence_len = len;
+            if let Some(ref mut pending) = cur {
+                pending.body.push(line);
+            }
+            continue;
+        }
+        if is_h1_or_h2_heading(line) {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("###") {
+            if rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+                flush(&mut cur, &mut entries);
+                if let Some((target, raw_ts, raw_state)) = parse_task_status_header(rest) {
+                    if !target.is_empty() {
+                        cur = Some(PendingTaskStatus {
+                            target,
+                            raw_ts,
+                            raw_state,
+                            body: Vec::new(),
+                        });
+                    }
+                }
+                continue;
+            }
+        }
+        if let Some(ref mut pending) = cur {
+            pending.body.push(line);
+        }
+    }
+    flush(&mut cur, &mut entries);
+    entries
+}
+
+/// Decreasing chronological order (newest at the top):
+/// 1. Valid `timestamp_ms` descending, ahead of untimestamped entries;
+/// 2. Higher `order` (later appended entry in `## Task status log`) descending.
+pub fn compare_status_updates(a: &StatusUpdate, b: &StatusUpdate) -> Ordering {
+    match (a.timestamp_ms, b.timestamp_ms) {
+        (Some(ta), Some(tb)) if ta != tb => return tb.cmp(&ta),
+        (Some(_), None) => return Ordering::Less,
+        (None, Some(_)) => return Ordering::Greater,
+        _ => {}
+    }
+    b.order.cmp(&a.order)
+}
+
 #[cfg(test)]
 fn compare_natural_id(a: &str, b: &str) -> Ordering {
     let mut ai = a.bytes().peekable();
@@ -1321,6 +1633,7 @@ pub fn build_plan_state(markdown: &str, title_override: &str) -> PlanGraphState 
     let plan_rows = parse_plan(markdown);
     let sub_rows = parse_sub_plan(markdown);
     let completion_entries = parse_completion_log(markdown);
+    let task_status_entries = parse_task_status_log(markdown);
     let mut problems: Vec<String> = Vec::new();
 
     let mut phase_name_by_id: HashMap<String, String> = HashMap::new();
@@ -1521,6 +1834,7 @@ pub fn build_plan_state(markdown: &str, title_override: &str) -> PlanGraphState 
                 completion_order: None,
                 completion_markdown: None,
                 completion_html: None,
+                status_updates: Vec::new(),
                 subnodes: Vec::new(),
                 subedges: Vec::new(),
             }
@@ -1717,10 +2031,61 @@ pub fn build_plan_state(markdown: &str, title_override: &str) -> PlanGraphState 
                 negative_control: s.negative_control.clone(),
                 state: st,
                 ready,
+                status_updates: Vec::new(),
             });
         }
         nodes[parent_idx].subnodes = view_subs;
         nodes[parent_idx].subedges = subedges;
+    }
+
+    // Validate and attach `## Task status log` entries (sorted newest-first).
+    for entry in task_status_entries {
+        if entry.invalid_timestamp {
+            if let Some(raw_ts) = &entry.raw_timestamp {
+                problems.push(format!(
+                    "TASK STATUS LOG INVALID TIMESTAMP: {} has invalid timestamp \"{raw_ts}\"",
+                    entry.target
+                ));
+            }
+        }
+        let html = entry.markdown.as_deref().map(render_completion_markdown);
+        let update = StatusUpdate {
+            target: entry.target.clone(),
+            parent: entry.parent.clone(),
+            sub_id: entry.sub_id.clone(),
+            state: entry.state,
+            state_label: entry.state_label,
+            timestamp: entry.timestamp,
+            timestamp_ms: entry.timestamp_ms,
+            order: entry.order,
+            markdown: entry.markdown,
+            html,
+        };
+        let Some(&node_idx) = node_idx_by_id.get(&entry.parent) else {
+            problems.push(format!(
+                "TASK STATUS LOG UNKNOWN TARGET: {} does not match any item in ## Items by level",
+                entry.target
+            ));
+            continue;
+        };
+        if let Some(ref sid) = entry.sub_id {
+            if let Some(sub) = nodes[node_idx].subnodes.iter_mut().find(|s| s.id == *sid) {
+                sub.status_updates.push(update);
+            } else {
+                problems.push(format!(
+                    "TASK STATUS LOG UNKNOWN TARGET: {} does not match any task in ## Module sub-DAGs",
+                    entry.target
+                ));
+            }
+        } else {
+            nodes[node_idx].status_updates.push(update);
+        }
+    }
+    for n in &mut nodes {
+        n.status_updates.sort_by(compare_status_updates);
+        for sn in &mut n.subnodes {
+            sn.status_updates.sort_by(compare_status_updates);
+        }
     }
 
     // Deduplicate problems preserving order.
@@ -2247,5 +2612,99 @@ Bad date.
             .problems
             .iter()
             .any(|p| p.contains("COMPLETION LOG INVALID TIMESTAMP: P1-01")));
+    }
+
+    #[test]
+    fn parses_task_status_log_and_sorts_newest_first_regardless_of_file_order() {
+        let md = r#"# Task Status Log Test
+
+## Items by level
+| Level | Id | Title | Size | Hard | Needs | Files |
+|---|---|---|---|---|---|---|
+| 0 | P0-01 | Active [w1]: Core engine | M | no | none | src/core.rs |
+
+## Module sub-DAGs
+| Parent | Id | Title | Needs | Files |
+|---|---|---|---|---|
+| P0-01 | parser | Done: Parser module | none | src/parser.rs |
+| P0-01 | eval | Active [w1]: Evaluator | parser | src/eval.rs |
+
+## Task status log
+
+### P0-01/parser — 2026-12-01T10:00Z [Active]
+Started parser implementation.
+
+### P0-01/parser — 2026-12-01T12:30Z [Done]
+All `32/32` tests pass with **98%** coverage.
+
+### P0-01/parser — 2026-12-01T11:15Z [Verifying]
+Out-of-order prepended-style middle timestamp; must still sort between Done and Active.
+
+### P0-01/eval [Active [w1]] — 2026-12-02T09:00Z
+Implementing evaluator loop.
+
+### P0-01 — 2026-12-02T10:00Z [Active]
+Goal-level update on `P0-01`.
+
+### P0-01/ghost — 2026-12-02T11:00Z [Active]
+Unknown task should be flagged.
+
+### P0-01/eval — not-a-timestamp [Blocked]
+Bad timestamp should be flagged.
+"#;
+        let s = build_plan_state(md, "");
+        assert!(s
+            .problems
+            .iter()
+            .any(|p| p.contains("TASK STATUS LOG UNKNOWN TARGET: P0-01/ghost")));
+        assert!(s
+            .problems
+            .iter()
+            .any(|p| p.contains("TASK STATUS LOG INVALID TIMESTAMP: P0-01/eval")));
+
+        let goal = &s.nodes[0];
+        assert_eq!(goal.status_updates.len(), 1);
+        assert_eq!(goal.status_updates[0].state, Some(NodeState::Active));
+        assert_eq!(
+            goal.status_updates[0].timestamp.as_deref(),
+            Some("2026-12-02T10:00:00Z")
+        );
+
+        let parser = goal.subnodes.iter().find(|sn| sn.id == "parser").unwrap();
+        assert_eq!(parser.status_updates.len(), 3);
+        let ts: Vec<&str> = parser
+            .status_updates
+            .iter()
+            .map(|u| u.timestamp.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            ts,
+            vec![
+                "2026-12-01T12:30:00Z",
+                "2026-12-01T11:15:00Z",
+                "2026-12-01T10:00:00Z"
+            ]
+        );
+        assert_eq!(parser.status_updates[0].state, Some(NodeState::Done));
+        assert!(parser.status_updates[0]
+            .html
+            .as_deref()
+            .unwrap()
+            .contains("<strong>98%</strong>"));
+
+        let eval = goal.subnodes.iter().find(|sn| sn.id == "eval").unwrap();
+        assert_eq!(eval.status_updates.len(), 2);
+        // Timestamped entry sorts ahead of untimestamped entry.
+        assert_eq!(
+            eval.status_updates[0].timestamp.as_deref(),
+            Some("2026-12-02T09:00:00Z")
+        );
+        assert_eq!(eval.status_updates[0].state, Some(NodeState::Active));
+        assert_eq!(
+            eval.status_updates[0].state_label.as_deref(),
+            Some("Active [w1]")
+        );
+        assert_eq!(eval.status_updates[1].timestamp, None);
+        assert_eq!(eval.status_updates[1].state, Some(NodeState::Blocked));
     }
 }
