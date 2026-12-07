@@ -48,7 +48,7 @@ await run("perfect path seals", [
   Story.provide(CurrentActor, { id: "domain", role: "system" }),
   Story.when(new Claim({ itemId: item.id })),
   Story.then(item, new Claimed({ worker: "domain" })),
-  Story.when(new SubmitForAudit({ itemId: item.id, auditor: "domain" })),
+  Story.when(new SubmitForAudit({ itemId: item.id })),
   Story.then(item, new SubmittedForAudit({ auditor: "domain" })),
   Story.when(new AuditPass({ itemId: item.id, ...perfect })),
   Story.then(item, new AuditPassed(perfect)),

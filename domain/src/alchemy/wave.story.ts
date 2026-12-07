@@ -44,7 +44,7 @@ await run("claim begins Collecting, audit begins Verifying, seal merges", [
   Story.then(item, new BecameReady()),
   Story.then(item, new Claimed({ worker: "domain" })),
   Story.then(wave, new CollectingBegun()),
-  Story.when(new SubmitForAudit({ itemId: item.id, auditor: "domain" })),
+  Story.when(new SubmitForAudit({ itemId: item.id })),
   Story.then(item, new SubmittedForAudit({ auditor: "domain" })),
   Story.then(wave, new VerifyingBegun()),
   Story.given(item, new AuditPassed(perfect)),

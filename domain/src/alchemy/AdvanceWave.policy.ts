@@ -34,7 +34,7 @@ export const AdvanceWaveLive = AdvanceWave.toLayer(
         yield* waves.send(new BeginVerifying({ waveId: plan })).pipe(Effect.catchTag("IllegalTransition", () => Effect.void))
       }
       if (event._tag === "Sealed") {
-        yield* waves.send(new MergeWave({ waveId: plan })).pipe(Effect.catchTag("IllegalTransition", () => Effect.void))
+        yield* waves.send(new MergeWave({ waveId: plan })).pipe(Effect.catchTag("IllegalTransition", () => Effect.void), Effect.catchTag("ItemsNotDone", () => Effect.void))
       }
     })
   }),

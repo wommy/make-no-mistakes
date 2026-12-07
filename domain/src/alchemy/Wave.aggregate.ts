@@ -23,15 +23,14 @@ export class Wave extends Domain.Aggregate("Wave", {
   id: WaveId,
   state: State,
   initial: { _tag: "Planned" },
-  commands: [BeginCollecting, BeginVerifying, MergeWave],
+  commands: [BeginCollecting, BeginVerifying],
+  events: [WaveMerged],
   keyOf: (cmd) => cmd.waveId,
   decide: {
     BeginCollecting: (s) =>
       s._tag === "Planned" ? [new CollectingBegun()] : new IllegalTransition({ from: s._tag, command: "BeginCollecting" }),
     BeginVerifying: (s) =>
       s._tag === "Collecting" ? [new VerifyingBegun()] : new IllegalTransition({ from: s._tag, command: "BeginVerifying" }),
-    MergeWave: (s) =>
-      s._tag === "Verifying" ? [new WaveMerged()] : new IllegalTransition({ from: s._tag, command: "MergeWave" }),
   },
   evolve: {
     CollectingBegun: () => ({ _tag: "Collecting" as const }),

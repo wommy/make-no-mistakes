@@ -61,10 +61,11 @@ Claim: Effect.fn(function* (s) {
       const actor = yield* CurrentActor
       return [new Claimed({ worker: actor.id })]
     }),
-    SubmitForAudit: (s, cmd) =>
-      s._tag === "Active"
-        ? [new SubmittedForAudit({ auditor: cmd.auditor })]
-        : new IllegalTransition({ from: s._tag, command: "SubmitForAudit" }),
+    SubmitForAudit: Effect.fn(function* (s) {
+      if (s._tag !== "Active") return yield* new IllegalTransition({ from: s._tag, command: "SubmitForAudit" })
+      const actor = yield* CurrentActor
+      return [new SubmittedForAudit({ auditor: actor.id })]
+    }),
     AuditPass: (s, cmd) => {
       if (s._tag !== "Verifying") return new IllegalTransition({ from: s._tag, command: "AuditPass" })
       if (!isPerfect(cmd)) {

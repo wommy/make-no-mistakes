@@ -8,6 +8,7 @@
 
 import { readdirSync, writeFileSync, mkdirSync } from "node:fs"
 import { Story } from "@alchemy.run/domain/Story"
+import { CurrentActor } from "./CurrentActor.context.ts"
 import { ItemId } from "./Item.id.ts"
 import { Plan } from "./Plan.model.ts"
 import { BecomeReady, BecameReady } from "./BecomeReady.command.ts"
@@ -63,7 +64,8 @@ for (const item of items) {
   await story(
     Story.when(new BecomeReady({ itemId: id })),
     Story.then(ref, new BecameReady()),
-    Story.when(new SubmitForAudit({ itemId: id, auditor: "dogfood" })),
+    Story.provide(CurrentActor, { id: "domain", role: "system" }),
+  Story.when(new SubmitForAudit({ itemId: id })),
     Story.then(ref, new SubmittedForAudit({ auditor: "dogfood" })),
     Story.when(new AuditPass({ itemId: id, ...perfect })),
     Story.then(ref, new AuditPassed(perfect)),

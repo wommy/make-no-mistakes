@@ -5,6 +5,7 @@
  */
 
 import { Story } from "@alchemy.run/domain/Story"
+import { CurrentActor } from "./CurrentActor.context.ts"
 import { Layer } from "effect"
 import { Effect } from "effect"
 import { ItemId } from "./Item.id.ts"
@@ -74,7 +75,8 @@ await run("policy starts the saga; stream records the path", () =>
   driven(
     Story.when(new BecomeReady({ itemId: a })),
     Story.then(item, new BecameReady(), new Claimed({ worker: "domain" })),
-    Story.when(new SubmitForAudit({ itemId: a, auditor: "domain" })),
+    Story.provide(CurrentActor, { id: "domain", role: "system" }),
+  Story.when(new SubmitForAudit({ itemId: a })),
     Story.then(item, new SubmittedForAudit({ auditor: "domain" })),
     Story.call(Benchmark.run, { itemId: a }),
     Story.succeed(Benchmark.run, perfect),

@@ -4,6 +4,7 @@
  */
 
 import { Story } from "@alchemy.run/domain/Story"
+import { CurrentActor } from "./CurrentActor.context.ts"
 import { Layer } from "effect"
 import { ItemId } from "./Item.id.ts"
 import { Item } from "./Item.aggregate.ts"
@@ -33,7 +34,8 @@ try {
   await driven(
     Story.when(new BecomeReady({ itemId: id })),
     Story.then(item, new BecameReady(), new Claimed({ worker: "domain" })),
-    Story.when(new SubmitForAudit({ itemId: id, auditor: "domain" })),
+    Story.provide(CurrentActor, { id: "domain", role: "system" }),
+  Story.when(new SubmitForAudit({ itemId: id })),
     Story.then(item, new SubmittedForAudit({ auditor: "domain" })),
     Story.call(Benchmark.run, { itemId: id }),
     Story.succeed(Benchmark.run, flaky),
