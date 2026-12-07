@@ -293,7 +293,7 @@
       "R5-01",
       "R6-01"
     ],
-    "sealedAt": "2026-12-07T04:59:44.188Z"
+    "sealedAt": "2026-12-07T05:02:47.524Z"
   },
   "sagaSteps": [
     {
@@ -359,5 +359,12 @@
     "Seal:R4-01",
     "Seal:R5-01",
     "Seal:R6-01"
+  ],
+  "actorTags": [
+    "ready",
+    "active",
+    "verifying",
+    "verified",
+    "done"
   ]
 }

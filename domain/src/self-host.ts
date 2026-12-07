@@ -21,6 +21,7 @@ import { isLegalEdge } from "./machines/legal.ts"
 import { acyclic, statusConsistent, ownershipDisjoint } from "./invariants.ts"
 import { transitionWave } from "./machines/wave.ts"
 import { waveFromStatuses, startVerification, nextSagaCommand } from "./sagas/Verification.saga.ts"
+import { driveItemRun } from "./machines/drive.ts"
 
 interface Goal {
   id: string
@@ -321,8 +322,12 @@ const program = Effect.gen(function* () {
   return plan
 })
 
+const actorTags = await driveItemRun()
 const plan = Effect.runSync(program)
+;(plan as any).actorTags = actorTags
+writeFileSync("docs/plan_dag.json", JSON.stringify(plan, null, 2))
 console.log("Wrote docs/plan_dag.json")
+console.log("--- actor ---", actorTags.join(" -> "))
 console.log("--- rejected ---")
 for (const r of plan.rejected) console.log(r.cmd, r.error)
 console.log("--- applied ---", plan.applied.length)

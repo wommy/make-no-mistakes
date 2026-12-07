@@ -54,12 +54,7 @@ export const itemMachine = setupEffect({
     },
     ready: {
       on: {
-        CLAIM: {
-          target: "active",
-          actions: ({ event }, enq) => {
-            // context update via assignment pattern in full v6
-          },
-        },
+        CLAIM: { target: "active" },
         BLOCK: { target: "blocked" },
       },
     },
@@ -71,18 +66,14 @@ export const itemMachine = setupEffect({
     },
     verifying: {
       on: {
-        AUDIT_PASS: [
-          {
-            guard: ({ event }) =>
-              event.testsPassed === event.testsTotal &&
-              event.testsTotal > 0 &&
-              event.coverage >= 95 &&
-              event.scalingFactor <= 9 &&
-              event.deterministic === true,
-            target: "verified",
-          },
-          // flaky / incomplete stays in verifying or rejects — no transition
-        ],
+        AUDIT_PASS: ({ event }) =>
+          event.testsPassed === event.testsTotal &&
+          event.testsTotal > 0 &&
+          event.coverage >= 95 &&
+          event.scalingFactor <= 9 &&
+          event.deterministic === true
+            ? { target: "verified" }
+            : undefined,
       },
     },
     verified: {
