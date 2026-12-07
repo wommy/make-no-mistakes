@@ -11,7 +11,7 @@ import { Plan } from "./Plan.model.ts"
 import { BecameReady } from "./BecomeReady.command.ts"
 import { Claimed } from "./Claim.command.ts"
 import { Sealed } from "./Seal.command.ts"
-import { Release, ClaimExpired } from "./Release.command.ts"
+import { Expire, ClaimExpired } from "./Expire.command.ts"
 import { CurrentActor } from "./CurrentActor.context.ts"
 
 const story = Story.make(Plan)
@@ -26,14 +26,14 @@ const run = async (name: string, steps: Parameters<typeof story>[0][]) => {
 await run("Active expires back to Ready", [
   Story.given(item, new BecameReady(), new Claimed({ worker: "domain" })),
   Story.provide(CurrentActor, { id: "domain", role: "system" }),
-  Story.when(new Release({ itemId: item.id, worker: "domain" })),
-  Story.then(item, new ClaimExpired()),
+  Story.when(new Expire({ itemId: item.id, worker: "domain" })),
+  Story.then(item, new ClaimExpired({ worker: "domain" })),
 ])
 
 await run("a late release after Done records nothing on the item", [
   Story.given(item, new BecameReady(), new Claimed({ worker: "domain" }), new Sealed({ sealedAt: "sealed", notes: "n" })),
   Story.provide(CurrentActor, { id: "domain", role: "system" }),
-  Story.when(new Release({ itemId: item.id, worker: "domain" })),
+  Story.when(new Expire({ itemId: item.id, worker: "domain" })),
 ])
 
 console.log("--- release ---")

@@ -17,7 +17,7 @@ import { CurrentActor } from "./CurrentActor.context.ts"
 import * as Effect from "effect/Effect"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
 import { FailVerification, VerificationFailed } from "./FailVerification.command.ts"
-import { ClaimExpired } from "./Release.command.ts"
+import { Expire, ClaimExpired } from "./Expire.command.ts"
 
 const Verification = Schema.Struct({
   testsPassed: Schema.Number,
@@ -53,7 +53,7 @@ export class Item extends Domain.Aggregate("Item", {
   id: ItemId,
   state: State,
   initial: { _tag: "Planned" },
-  commands: [SubmitForAudit, AuditPass, Seal, FailVerification],
+  commands: [SubmitForAudit, AuditPass, Seal, FailVerification, Expire],
   events: [BecameReady, Claimed, ClaimExpired],
   keyOf: (cmd) => cmd.itemId,
   decide: {
@@ -83,6 +83,7 @@ Claim: Effect.fn(function* (s) {
       })]
     },
     FailVerification: (_s, cmd) => [new VerificationFailed({ reason: cmd.reason })],
+    Expire: (s, cmd) => (s._tag === "Active" ? [new ClaimExpired({ worker: cmd.worker })] : []),
     Seal: (s, cmd) => {
       if (s._tag !== "Verified") return new IllegalTransition({ from: s._tag, command: "Seal" })
       if (!isPerfect(s)) return new FlakyVerification({ reason: "Verified state is not perfect" })

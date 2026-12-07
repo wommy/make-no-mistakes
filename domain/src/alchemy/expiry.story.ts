@@ -10,7 +10,7 @@ import { Item } from "./Item.aggregate.ts"
 import { Plan } from "./Plan.model.ts"
 import { BecomeReady, BecameReady } from "./BecomeReady.command.ts"
 import { Claim, Claimed } from "./Claim.command.ts"
-import { ClaimExpired } from "./Release.command.ts"
+import { ClaimExpired } from "./Expire.command.ts"
 import { CurrentActor } from "./CurrentActor.context.ts"
 import { ExpireClaimLive } from "./ExpireClaim.policy.ts"
 import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
@@ -30,7 +30,7 @@ await run("an hour after claim the item is Ready again", [
   Story.then(item, new BecameReady()),
   Story.then(item, new Claimed({ worker: "domain" })),
   Story.advance("1 hour"),
-  Story.then(item, new ClaimExpired()),
+  Story.then(item, new ClaimExpired({ worker: "domain" })),
 ])
 
 console.log("--- expiry ---")

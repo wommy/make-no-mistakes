@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect"
 import { Item } from "./Item.aggregate.ts"
 import { Claimed } from "./Claim.command.ts"
 import { Sealed } from "./Seal.command.ts"
-import { Release } from "./Release.command.ts"
+import { Expire } from "./Expire.command.ts"
 import { ItemId } from "./Item.id.ts"
 
 export class ExpireClaim extends Domain.Policy("ExpireClaim", {
@@ -24,7 +24,7 @@ export const ExpireClaimLive = ExpireClaim.toLayer(
       const commandId = `release-${source.id}`
       if (event._tag === "Claimed") {
         yield* items.schedule(
-          new Release({ itemId: ItemId.make(source.id), worker: event.worker }),
+          new Expire({ itemId: ItemId.make(source.id), worker: event.worker }),
           { after: "1 hour", commandId },
         )
       }

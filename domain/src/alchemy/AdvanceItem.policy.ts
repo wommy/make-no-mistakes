@@ -11,6 +11,7 @@ import { BecameReady } from "./BecomeReady.command.ts"
 import { SubmittedForAudit } from "./SubmitForAudit.command.ts"
 import { AuditPassed } from "./AuditPass.command.ts"
 import { Claim } from "./Claim.command.ts"
+import { ClaimOne } from "./Claim.decision.ts"
 import { Seal } from "./Seal.command.ts"
 import { ItemId } from "./Item.id.ts"
 import { VerifyItem } from "./VerifyItem.saga.ts"
@@ -24,10 +25,11 @@ export class AdvanceItem extends Domain.Policy("AdvanceItem", {
 export const AdvanceItemLive = AdvanceItem.toLayer(
   Effect.gen(function* () {
     const items = yield* Item
+    const claims = yield* ClaimOne
     const verify = yield* VerifyItem
     return Effect.fn(function* ({ source, event }) {
       if (event._tag === "BecameReady") {
-        yield* items
+        yield* claims
           .send(new Claim({ itemId: ItemId.make(source.id), worker: "domain" })).pipe(Effect.provideService(CurrentActor, { id: "domain", role: "system" as const }))
           .pipe(Effect.catchTag("IllegalTransition", () => Effect.void))
       }

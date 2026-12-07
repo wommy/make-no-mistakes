@@ -54,8 +54,8 @@ export const PlanMarkdownLive = PlanMarkdown.toLayer(
           at: String(envelope.at),
         })),
       )
-      for (const { key, event } of batch) {
-        yield* feed.append({ key, event } as any, new StatusChanged({ itemId: key.id, status: event._tag }))
+      for (const item of batch) {
+        yield* feed.append(item, new StatusChanged({ itemId: item.key.id, status: item.event._tag }))
       }
     })
   }),

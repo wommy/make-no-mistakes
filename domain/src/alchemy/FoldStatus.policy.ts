@@ -12,7 +12,7 @@ import { SubmittedForAudit } from "./SubmitForAudit.command.ts"
 import { AuditPassed } from "./AuditPass.command.ts"
 import { Sealed } from "./Seal.command.ts"
 import { PlanFrontier, PlanFrontierId } from "./PlanFrontier.aggregate.ts"
-import { StatusFolded } from "./FoldStatus.command.ts"
+import { FoldStatus as FoldStatusCmd } from "./FoldStatus.command.ts"
 import { ItemId } from "./Item.id.ts"
 
 const frontier = PlanFrontierId.make("plan")
@@ -34,7 +34,7 @@ export const FoldStatusLive = FoldStatus.toLayer(
   Effect.gen(function* () {
     const frontiers = yield* PlanFrontier
     return Effect.fn(function* ({ source, event }) {
-      yield* frontiers.record(frontier, new StatusFolded({ itemId: ItemId.make(source.id), status: statusOf(event._tag) }))
+      yield* frontiers.send(new FoldStatusCmd({ frontierId: frontier, itemId: ItemId.make(source.id), status: statusOf(event._tag) }))
     })
   }),
 )
