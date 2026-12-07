@@ -12,6 +12,7 @@ import { Item } from "./Item.aggregate.ts"
 import { Benchmark } from "./Benchmark.external.ts"
 import { AuditPass } from "./AuditPass.command.ts"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
+import { FailVerification } from "./FailVerification.command.ts"
 
 const isPerfect = (v: { testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }) =>
   v.testsPassed === v.testsTotal && v.testsTotal > 0 && v.coverage >= 95 && v.scalingFactor <= 9 && v.deterministic
@@ -31,7 +32,13 @@ export const VerifyItemLive = VerifyItem.toLayer(
         name: "benchmark",
         execute: bench.run({ itemId }),
       })
-      if (!isPerfect(result)) return yield* new FlakyVerification({ reason: "benchmark not perfect" })
+      if (!isPerfect(result)) {
+        yield* Activity.make({
+          name: "fail",
+          execute: items.send(new FailVerification({ itemId, reason: "benchmark not perfect" })),
+        })
+        return yield* new FlakyVerification({ reason: "benchmark not perfect" })
+      }
       yield* Activity.make({
         name: "audit",
         execute: items.send(new AuditPass({ itemId, ...result })).pipe(Effect.catchTag("IllegalTransition", () => Effect.void)),

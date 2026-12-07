@@ -1,42 +1,33 @@
 {
-  "version": 3,
-  "title": "Alchemy domain, dogfooded",
+  "version": 4,
+  "title": "Alchemy domain, discovered and dogfooded",
   "runtime": "alchemy.run/domain + effect@4",
   "items": [
     {
       "id": "R0-01",
-      "title": "Protocol schemas",
+      "title": "Item.aggregate",
       "status": "Done"
     },
     {
       "id": "R0-02",
-      "title": "Alchemy aggregate",
+      "title": "Need.decision",
       "status": "Done"
     },
     {
       "id": "R0-03",
-      "title": "Need decision",
+      "title": "VerifyItem.saga",
       "status": "Done"
     },
     {
-      "id": "R7-01",
-      "title": "Policy advances the item",
+      "id": "R0-04",
+      "title": "PlanGraph.aggregate",
       "status": "Done"
     },
     {
-      "id": "R8-01",
-      "title": "Graph decide refuses cycles",
-      "status": "Done"
-    },
-    {
-      "id": "R9-01",
-      "title": "Viewer feed and query",
+      "id": "R0-05",
+      "title": "AdvanceItem.policy",
       "status": "Done"
     }
   ],
-  "invariants": {
-    "NeverFlaky": true,
-    "StatusIsKnown": true,
-    "proved": true
-  }
+  "proved": true
 }

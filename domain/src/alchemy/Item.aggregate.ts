@@ -14,6 +14,7 @@ import { AuditPass, AuditPassed } from "./AuditPass.command.ts"
 import { Seal, Sealed } from "./Seal.command.ts"
 import { IllegalTransition } from "./IllegalTransition.rejection.ts"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
+import { FailVerification, VerificationFailed } from "./FailVerification.command.ts"
 
 const Verification = Schema.Struct({
   testsPassed: Schema.Number,
@@ -49,7 +50,7 @@ export class Item extends Domain.Aggregate("Item", {
   id: ItemId,
   state: State,
   initial: { _tag: "Planned" },
-  commands: [BecomeReady, Claim, SubmitForAudit, AuditPass, Seal],
+  commands: [BecomeReady, Claim, SubmitForAudit, AuditPass, Seal, FailVerification],
   keyOf: (cmd) => cmd.itemId,
   decide: {
     BecomeReady: (s) =>
@@ -79,6 +80,7 @@ export class Item extends Domain.Aggregate("Item", {
         deterministic: cmd.deterministic,
       })]
     },
+    FailVerification: (_s, cmd) => [new VerificationFailed({ reason: cmd.reason })],
     Seal: (s, cmd) => {
       if (s._tag !== "Verified") return new IllegalTransition({ from: s._tag, command: "Seal" })
       if (!isPerfect(s)) return new FlakyVerification({ reason: "Verified state is not perfect" })
@@ -102,5 +104,6 @@ export class Item extends Domain.Aggregate("Item", {
       deterministic: e.deterministic,
     }),
     Sealed: (_, e) => ({ _tag: "Done" as const, sealedAt: e.sealedAt, notes: e.notes }),
+    VerificationFailed: (s) => s,
   },
 }) {}
