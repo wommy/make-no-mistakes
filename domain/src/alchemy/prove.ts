@@ -10,6 +10,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { Effect } from "effect"
 import { Item } from "./Item.aggregate.ts"
 import { Plan } from "./Plan.model.ts"
+import { PlanApi } from "./Plan.api.ts"
 
 try {
   const report = await Effect.runPromise(
@@ -27,10 +28,12 @@ try {
 
 try {
   const model = await Effect.runPromise(
-    Verify.model(Plan).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)),
+    Verify.model(Plan, { depth: 3, apis: [PlanApi] }).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)),
   )
   console.log("Plan Verify: verified")
-  console.log(Verify.render(model).slice(0, 400))
+  const transitions = model.rules.filter((r) => r.kind === "transition")
+  console.log("transitions", transitions.length)
+  for (const r of transitions.slice(0, 8)) console.log("-", r.name ?? r.kind, r.status)
 } catch (e) {
   console.log("Plan Verify:")
   console.log(String((e as any)?.message || e).slice(0, 500))

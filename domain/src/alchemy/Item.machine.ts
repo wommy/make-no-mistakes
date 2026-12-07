@@ -6,6 +6,9 @@
 
 import { createMachine } from "xstate"
 
+const isPerfect = (v: { testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }) =>
+  v.testsPassed === v.testsTotal && v.testsTotal > 0 && v.coverage >= 95 && v.scalingFactor <= 9 && v.deterministic === true
+
 export const itemMachine = createMachine({
   id: "Item",
   initial: "Planned",
@@ -13,7 +16,7 @@ export const itemMachine = createMachine({
     Planned: { on: { BecomeReady: { target: "Ready" } } },
     Ready: { on: { Claim: { target: "Active" } } },
     Active: { on: { SubmitForAudit: { target: "Verifying" }, Release: { target: "Ready" } } },
-    Verifying: { on: { AuditPass: { target: "Verified" }, FailVerification: { target: "Active" } } },
+    Verifying: { on: { AuditPass: { to: ({ event }) => isPerfect(event as { testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }) ? { target: "Verified" } : undefined }, FailVerification: { target: "Active" } } },
     Verified: { on: { Seal: { target: "Done" } } },
     Done: {},
   },
@@ -33,7 +36,9 @@ export const machineEdges = () => {
   const out: [string, string, string][] = []
   for (const [from, state] of Object.entries(itemMachine.config.states ?? {})) {
     for (const [event, target] of Object.entries(state.on ?? {})) {
-      const to = typeof target === "string" ? target : (target as { target: string }).target
+      const to = event === "AuditPass"
+        ? "Verified"
+        : typeof target === "string" ? target : (target as { target: string }).target
       out.push([from, event, to])
     }
   }
