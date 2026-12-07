@@ -52,14 +52,11 @@ export class Item extends Domain.Aggregate("Item", {
   id: ItemId,
   state: State,
   initial: { _tag: "Planned" },
-  commands: [BecomeReady, Claim, SubmitForAudit, AuditPass, Seal, FailVerification],
+  commands: [Claim, SubmitForAudit, AuditPass, Seal, FailVerification],
+  events: [BecameReady],
   keyOf: (cmd) => cmd.itemId,
   decide: {
-    BecomeReady: (s) =>
-      s._tag === "Planned"
-        ? [new BecameReady()]
-        : new IllegalTransition({ from: s._tag, command: "BecomeReady" }),
-    Claim: Effect.fn(function* (s) {
+Claim: Effect.fn(function* (s) {
       if (s._tag !== "Ready") return yield* new IllegalTransition({ from: s._tag, command: "Claim" })
       const actor = yield* CurrentActor
       return [new Claimed({ worker: actor.id })]
