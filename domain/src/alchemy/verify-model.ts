@@ -11,7 +11,7 @@ import { PlanApi } from "./Plan.api.ts"
 
 try {
   const report = await Effect.runPromise(
-    Verify.model(Plan, { apis: [PlanApi], source: new URL("./Plan.model.ts", import.meta.url), depth: 1, budget: 8, allow: { truncated: true } }).pipe(
+    Verify.model(Plan, { apis: [PlanApi], source: new URL("./Plan.model.ts", import.meta.url), depth: 2, budget: 40, allow: { truncated: true } }).pipe(
       Effect.provide(NodeFileSystem.layer),
       Effect.provide(NodePath.layer),
     ),
