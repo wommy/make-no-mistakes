@@ -1,17 +1,18 @@
 /**
  * host.ts
- * Builds PlanHttp on the Alchemy model. The same layer a Worker or
- * Bun.serve would call. OpenAPI is at /openapi.json.
+ * Listens and answers. POST /BecomeReady with a command body.
+ * OpenAPI at /openapi.json.
  *
  * Run: bun src/alchemy/host.ts
  */
 
 import * as Layer from "effect/Layer"
 import * as Effect from "effect/Effect"
-import * as Scope from "effect/Scope"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpPlatform from "effect/http/HttpPlatform"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Etag from "effect/http/Etag"
 import * as Domain from "@alchemy.run/domain"
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
@@ -40,17 +41,26 @@ const app = HttpApiBuilder.layer(PlanHttp.api, { openapiPath: "/openapi.json" })
   Layer.provide([HttpPlatform.layer, Etag.layer, NodeFileSystem.layer, NodePath.layer]),
 )
 
-try {
-  await Effect.runPromise(Effect.scoped(Layer.build(app)).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)))
-  console.log("host layer built")
-} catch (e) {
-  console.log("host layer:", String((e as any)?.message || e).slice(0, 300))
-}
+const handler = await Effect.runPromise(
+  Effect.scoped(HttpRouter.toHttpEffect(app)).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.provide(NodePath.layer),
+  ),
+)
 
-try {
-  await Effect.runPromise(Effect.scoped(HttpRouter.toHttpEffect(app)).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)))
-  console.log("router ready")
-} catch (e) {
-  console.log("router:", String((e as any)?.message || e).slice(0, 200))
-}
-console.log("PlanHttp is served by the Alchemy model")
+const port = Number(process.env.PORT ?? 3456)
+Bun.serve({
+  port,
+  fetch: async (request) => {
+    const effectRequest = HttpServerRequest.fromWeb(request)
+    const response = await Effect.runPromise(
+      handler.pipe(
+        Effect.provideService(HttpServerRequest.HttpServerRequest, effectRequest),
+        Effect.provide(NodeFileSystem.layer),
+        Effect.provide(NodePath.layer),
+      ),
+    )
+    return HttpServerResponse.toWeb(response)
+  },
+})
+console.log(`PlanHttp listening on ${port}`)
