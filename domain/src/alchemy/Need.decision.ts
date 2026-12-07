@@ -30,10 +30,6 @@ export class Need extends Domain.Decision(DeclareNeed, {
     if (from.id === to.id || wouldCycle(graph.state.edges, cmd.from, cmd.to)) {
       return new Cycle({ from: cmd.from, to: cmd.to })
     }
-    return [
-      from.record(new NeedDeclared({ from: cmd.from, to: cmd.to })),
-      to.record(new NeedDeclared({ from: cmd.from, to: cmd.to })),
-      graph.record(new NeedDeclared({ from: cmd.from, to: cmd.to })),
-    ]
+    return [graph.record(new NeedDeclared({ from: cmd.from, to: cmd.to }))]
   },
 }) {}
