@@ -1,0 +1,9 @@
+{"id":"Item/R0-10:1","itemId":"R0-10","kind":"BecomeReady","at":"1"}
+{"id":"Item/R0-10:1","itemId":"R0-10","kind":"BecameReady","at":"DateTime.Utc(2026-12-07T06:38:47.060Z)"}
+{"id":"Item/R0-10:2","itemId":"R0-10","kind":"Claimed","at":"DateTime.Utc(2026-12-07T06:38:47.091Z)"}
+{"id":"Item/R0-01:1","itemId":"R0-01","kind":"BecameReady","at":"1"}
+{"id":"Item/R0-01:2","itemId":"R0-01","kind":"Sealed","at":"2"}
+{"id":"PlanGraph/plan:1","itemId":"plan","kind":"NeedDeclared","at":"3","from":"R0-02","to":"R0-01"}
+{"id":"Item/story-1:1","itemId":"story-1","kind":"BecameReady","at":"1"}
+{"id":"Item/story-1:2","itemId":"story-1","kind":"Sealed","at":"2"}
+{"id":"PlanGraph/plan:story","itemId":"plan","kind":"NeedDeclared","at":"3","from":"story-2","to":"story-1"}

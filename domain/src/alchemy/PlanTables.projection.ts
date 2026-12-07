@@ -8,6 +8,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { Item } from "./Item.aggregate.ts"
 import { PlanGraph } from "./PlanGraph.aggregate.ts"
@@ -60,6 +61,35 @@ const events = new Map<string, EventRow>()
 const items = new Map<string, ItemRow>()
 const edges = new Map<string, EdgeRow>()
 
+const logPath = "docs/events.jsonl"
+const snapPath = "docs/plan_dag.json"
+
+const fold = (row: { id: string; itemId: string; kind: string; at: string; from?: string; to?: string }) => {
+  events.set(row.id, { seq: row.id, itemId: row.itemId, kind: row.kind, at: row.at })
+  if (row.kind === "NeedDeclared" && row.from && row.to) {
+    edges.set(`${row.from}->${row.to}`, { from: row.from, to: row.to })
+  } else {
+    items.set(row.itemId, { id: row.itemId, status: statusOf(row.kind) })
+  }
+}
+
+const snapshotOf = (): PlanTables => {
+  const itemRows = [...items.values()]
+  return { events: [...events.values()], items: itemRows, edges: [...edges.values()], wave: waveOf(itemRows) }
+}
+
+const persist = () => {
+  mkdirSync("docs", { recursive: true })
+  writeFileSync(snapPath, JSON.stringify(snapshotOf(), null, 2) + "\n")
+}
+
+if (existsSync(logPath)) {
+  for (const line of readFileSync(logPath, "utf8").split("\n")) {
+    if (!line.trim()) continue
+    fold(JSON.parse(line))
+  }
+}
+
 export class PlanTablesStore extends Context.Service<PlanTablesStore, {
   readonly apply: (batch: ReadonlyArray<{ id: string; itemId: string; kind: string; at: string; from?: string; to?: string }>) => Effect.Effect<void, never, RuntimeContext>
   readonly snapshot: () => Effect.Effect<PlanTables, never, RuntimeContext>
@@ -67,20 +97,31 @@ export class PlanTablesStore extends Context.Service<PlanTablesStore, {
 
 export const MemoryPlanTables = PlanTablesStore.of({
   apply: (batch) => Effect.sync(() => {
+    mkdirSync("docs", { recursive: true })
     for (const row of batch) {
-      events.set(row.id, { seq: row.id, itemId: row.itemId, kind: row.kind, at: row.at })
-      if (row.kind === "NeedDeclared" && row.from && row.to) {
-        edges.set(`${row.from}->${row.to}`, { from: row.from, to: row.to })
-      } else {
-        items.set(row.itemId, { id: row.itemId, status: statusOf(row.kind) })
-      }
+      fold(row)
+      appendFileSync(logPath, JSON.stringify(row) + "\n")
     }
+    persist()
   }),
-  snapshot: () => Effect.sync(() => {
-    const itemRows = [...items.values()]
-    return { events: [...events.values()], items: itemRows, edges: [...edges.values()], wave: waveOf(itemRows) }
-  }),
+  snapshot: () => Effect.sync(() => snapshotOf()),
 })
+
+export const renderPlan = (tables: PlanTables) =>
+  [
+    "# Plan",
+    "",
+    `Wave: ${tables.wave}`,
+    "",
+    "## Items",
+    "",
+    ...tables.items.map((i) => `- ${i.id} — ${i.status}`),
+    "",
+    "## Edges",
+    "",
+    ...tables.edges.map((e) => `- ${e.from} → ${e.to}`),
+    "",
+  ].join("\n")
 
 export class PlanTablesProjection extends Domain.Projection("PlanTables", {
   from: [Item],

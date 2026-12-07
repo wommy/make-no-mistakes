@@ -21,7 +21,7 @@ import { PlanHttp } from "./publish.ts"
 import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
 import { VerifyItemLive } from "./VerifyItem.saga.ts"
 import { PlanMarkdownLive, MemoryPlanStore, PlanStore } from "./PlanMarkdown.projection.ts"
-import { PlanTablesLive, MemoryPlanTables, PlanTablesStore } from "./PlanTables.projection.ts"
+import { PlanTablesLive, MemoryPlanTables, PlanTablesStore, renderPlan } from "./PlanTables.projection.ts"
 import { BenchmarkLive } from "./Benchmark.external.ts"
 import { PlanRowsLive } from "./PlanRows.query.ts"
 
@@ -61,6 +61,10 @@ Bun.serve({
     if (url.pathname === "/tables") {
       const snap = await Effect.runPromise(MemoryPlanTables.snapshot())
       return Response.json(snap)
+    }
+    if (url.pathname === "/plan.md") {
+      const snap = await Effect.runPromise(MemoryPlanTables.snapshot())
+      return new Response(renderPlan(snap), { headers: { "content-type": "text/markdown" } })
     }
     const effectRequest = HttpServerRequest.fromWeb(request)
     const response = await Effect.runPromise(
