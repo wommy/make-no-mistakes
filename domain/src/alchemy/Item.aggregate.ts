@@ -13,6 +13,8 @@ import { SubmitForAudit, SubmittedForAudit } from "./SubmitForAudit.command.ts"
 import { AuditPass, AuditPassed } from "./AuditPass.command.ts"
 import { Seal, Sealed } from "./Seal.command.ts"
 import { IllegalTransition } from "./IllegalTransition.rejection.ts"
+import { CurrentActor } from "./CurrentActor.context.ts"
+import * as Effect from "effect/Effect"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
 import { FailVerification, VerificationFailed } from "./FailVerification.command.ts"
 
@@ -57,10 +59,11 @@ export class Item extends Domain.Aggregate("Item", {
       s._tag === "Planned"
         ? [new BecameReady()]
         : new IllegalTransition({ from: s._tag, command: "BecomeReady" }),
-    Claim: (s, cmd) =>
-      s._tag === "Ready"
-        ? [new Claimed({ worker: cmd.worker })]
-        : new IllegalTransition({ from: s._tag, command: "Claim" }),
+    Claim: Effect.fn(function* (s) {
+      if (s._tag !== "Ready") return yield* new IllegalTransition({ from: s._tag, command: "Claim" })
+      const actor = yield* CurrentActor
+      return [new Claimed({ worker: actor.id })]
+    }),
     SubmitForAudit: (s, cmd) =>
       s._tag === "Active"
         ? [new SubmittedForAudit({ auditor: cmd.auditor })]

@@ -14,6 +14,7 @@ import { AuditPass, AuditPassed } from "./AuditPass.command.ts"
 import { Seal, Sealed } from "./Seal.command.ts"
 import { IllegalTransition } from "./IllegalTransition.rejection.ts"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
+import { CurrentActor } from "./CurrentActor.context.ts"
 
 const story = Story.make(Plan)
 const item = Item.ref(ItemId.make("R0-01"))
@@ -44,7 +45,8 @@ await run("flaky AuditPass is refused", [
 await run("perfect path seals", [
   Story.when(new BecomeReady({ itemId: item.id })),
   Story.then(item, new BecameReady()),
-  Story.when(new Claim({ itemId: item.id, worker: "domain" })),
+  Story.provide(CurrentActor, { id: "domain", role: "system" }),
+  Story.when(new Claim({ itemId: item.id })),
   Story.then(item, new Claimed({ worker: "domain" })),
   Story.when(new SubmitForAudit({ itemId: item.id, auditor: "domain" })),
   Story.then(item, new SubmittedForAudit({ auditor: "domain" })),

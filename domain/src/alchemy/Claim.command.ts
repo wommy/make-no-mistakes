@@ -8,7 +8,7 @@ export class Claimed extends Domain.Event("Claimed", { worker: Schema.String }) 
 
 export class Claim extends Domain.Command("Claim", {
   middleware: [Session],
-  input: { itemId: ItemId, worker: Schema.String },
+  input: { itemId: ItemId },
   events: [Claimed],
   rejects: [IllegalTransition],
 }) {}

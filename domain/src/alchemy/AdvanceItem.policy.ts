@@ -14,6 +14,7 @@ import { Claim } from "./Claim.command.ts"
 import { Seal } from "./Seal.command.ts"
 import { ItemId } from "./Item.id.ts"
 import { VerifyItem } from "./VerifyItem.saga.ts"
+import { CurrentActor } from "./CurrentActor.context.ts"
 
 export class AdvanceItem extends Domain.Policy("AdvanceItem", {
   from: Item,
@@ -27,7 +28,7 @@ export const AdvanceItemLive = AdvanceItem.toLayer(
     return Effect.fn(function* ({ source, event }) {
       if (event._tag === "BecameReady") {
         yield* items
-          .send(new Claim({ itemId: ItemId.make(source.id), worker: "domain" }))
+          .send(new Claim({ itemId: ItemId.make(source.id) })).pipe(Effect.provideService(CurrentActor, { id: "domain", role: "system" as const }))
           .pipe(Effect.catchTag("IllegalTransition", () => Effect.void))
       }
       if (event._tag === "SubmittedForAudit") {
