@@ -13,6 +13,7 @@ import { SubmitForAudit, SubmittedForAudit } from "./SubmitForAudit.command.ts"
 import { AuditPass, AuditPassed } from "./AuditPass.command.ts"
 import { Seal, Sealed } from "./Seal.command.ts"
 import { IllegalTransition } from "./IllegalTransition.rejection.ts"
+import { NeedDeclared } from "./DeclareNeed.command.ts"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
 
 const Verification = Schema.Struct({
@@ -44,6 +45,7 @@ export class Item extends Domain.Aggregate("Item", {
   state: State,
   initial: { _tag: "Planned" },
   commands: [BecomeReady, Claim, SubmitForAudit, AuditPass, Seal],
+  events: [NeedDeclared],
   keyOf: (cmd) => cmd.itemId,
   decide: {
     BecomeReady: (s) =>
@@ -92,5 +94,6 @@ export class Item extends Domain.Aggregate("Item", {
       deterministic: e.deterministic,
     }),
     Sealed: (_, e) => ({ _tag: "Done" as const, sealedAt: e.sealedAt, notes: e.notes }),
+    NeedDeclared: (s) => s,
   },
 }) {}
