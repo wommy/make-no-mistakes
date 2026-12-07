@@ -174,6 +174,14 @@ Rules for `## Items by level`:
     simplification only to edges that you have added, unconstrained). Repeat
     both rules until the edge set stabilizes, then recompute exact
     longest-path `Level`s.
+  - **Maximize DAG fan-out when justified by separability of work:** avoid
+    unnecessarily linear chains (`A -> B -> C -> D`) when work cleanly
+    separates into independent, file-disjoint milestones sharing an earlier
+    foundation or interface contract. Add an edge `A -> B` only when `B`
+    genuinely depends on `A`'s implementation, contract, or verified semantic
+    output — never out of arbitrary sequencing or convenience — so the DAG
+    exposes maximal genuine parallelism across both macro goals and task
+    sub-DAGs.
   - **Preserving gate/approval nodes and pinned direct edges:** to keep direct
     edges to an approval/gate milestone visible across downstream cards and
     phases without failing structural validation, either declare node-level
@@ -250,7 +258,9 @@ Rules for `## Module sub-DAGs`:
 - `(Parent, Id)` pairs must be unique.
 - `Needs` references sibling `Id`s within the **same** `Parent` (or `none`).
 - Each parent's sub-DAG must be strictly acyclic and transitively reduced
-  (except for any user-pinned `ID!` edges preserved on purpose).
+  (except for any user-pinned `ID!` edges preserved on purpose), and should
+  maximize fan-out whenever sibling tasks/modules are genuinely separable with
+  disjoint `Files` boundaries rather than artificially serialized.
 - **Optional `Negative control` column:** `## Module sub-DAGs` accepts the same
   optional trailing `Negative control` column as `## Items by level` to record
   a task-level falsifiability check (existing 5-column tables remain fully
@@ -381,6 +391,12 @@ errors:
   viewer. Repeat Rules A and B across rounds until the edge set stabilizes
   with zero unexpected phase-skipping or redundant direct edges, then
   recompute exact longest-path `Level`s.
+- **Maximize justified fan-out (no spurious serialization):** check that
+  neither the macro DAG nor any module sub-DAG introduces artificial linear
+  chains where work is genuinely separable; remove arbitrary ordering edges
+  between file-disjoint siblings that have no real data, contract, or semantic
+  dependency so independent work fans out in parallel from its shared
+  prerequisite.
 - **Valid references and uniqueness:** unique phase IDs, unique macro IDs,
   unique `(Parent, Id)` pairs, every sub-DAG `Parent` exists in
   `## Items by level`, and every `Needs` target exists in its scope.
