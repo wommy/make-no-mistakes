@@ -1,0 +1,20 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "mnm-domain",
+      "dependencies": {
+        "@xstate/effect": "^1.0.0-alpha.12",
+        "effect": "^4.2.1",
+      },
+    },
+  },
+  "packages": {
+    "@xstate/effect": ["@xstate/effect@1.0.0-alpha.12", "", { "peerDependencies": { "@oxlint/plugins": "^1.76.0", "effect": "^4.0.0", "xstate": "^6.0.0-alpha.73" }, "optionalPeers": ["@oxlint/plugins"] }, "sha512-D72whH2VWGnvMefc3CrylVwgqu2Ph2jfA861RG3gbLOk0mkXH8ZUn9h+IZO//xRKaCPFfKMXkXnqy4aIED1THg=="],
+
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
+
+    "xstate": ["xstate@6.0.0-beta.11", "", { "bin": { "xstate": "./bin/xstate.js" } }, "sha512-85Mq846vE7lLB62PNwt8IMtz7GNueDbMoslBrzk4eTA/J8iFeCBeIDbEE4MIfiwIhGtv/sMlaLGsQ2uHIdV/1g=="],
+  }
+}

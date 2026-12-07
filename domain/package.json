@@ -10,6 +10,7 @@
     "project": "bun src/self-host.ts"
   },
   "dependencies": {
-    "effect": "^3.12.0"
+    "effect": "4.2.1",
+    "@xstate/effect": "1.0.0-alpha.12"
   }
 }

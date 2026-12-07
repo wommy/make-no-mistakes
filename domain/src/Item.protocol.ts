@@ -1,60 +1,83 @@
 /**
- * Item protocol — Alchemy Domain style.
- *
- * Illegal jumps (Planned → Done) are impossible: no command produces them.
- * Flaky / incomplete verification is an impossible state for Seal:
- * Seal / AuditPass only record their events when testsPassed === testsTotal,
- * coverage >= 95, scalingFactor <= 9, and deterministic: true.
- * Otherwise decide returns FlakyOrIncompleteVerification rejection.
- * evolve only applies events that have already been decided.
+ * Item.protocol.ts — Effect Schema is the source of truth.
+ * decide returns an event or a Schema-tagged rejection.
+ * evolve only applies. Planned → Done is unrepresentable.
+ * AuditPass / Seal record only when the payload is perfect.
  */
 
-export type ItemStatus =
-  | { _tag: "Planned" }
-  | { _tag: "Ready" }
-  | { _tag: "Active"; worker: string }
-  | { _tag: "Verifying"; auditor: string }
-  | { _tag: "Verified"; testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }
-  | { _tag: "Done"; sealedAt: string; notes: string }
-  | { _tag: "Blocked"; reason: string }
-  | { _tag: "Deferred" }
+import { Schema } from "effect"
 
-export type ItemEvent =
-  | { _tag: "BecameReady" }
-  | { _tag: "Claimed"; worker: string }
-  | { _tag: "SubmittedForAudit"; auditor: string }
-  | { _tag: "AuditPassed"; testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }
-  | { _tag: "Sealed"; sealedAt: string; notes: string }
-  | { _tag: "Blocked"; reason: string }
+export const ItemStatus = Schema.Union([
+  Schema.TaggedStruct("Planned", {}),
+  Schema.TaggedStruct("Ready", {}),
+  Schema.TaggedStruct("Active", { worker: Schema.String }),
+  Schema.TaggedStruct("Verifying", { auditor: Schema.String }),
+  Schema.TaggedStruct("Verified", {
+    testsPassed: Schema.Number,
+    testsTotal: Schema.Number,
+    coverage: Schema.Number,
+    scalingFactor: Schema.Number,
+    deterministic: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("Done", { sealedAt: Schema.String, notes: Schema.String }),
+  Schema.TaggedStruct("Blocked", { reason: Schema.String }),
+  Schema.TaggedStruct("Deferred", {}),
+])
+export type ItemStatus = Schema.Schema.Type<typeof ItemStatus>
 
-export type Rejection =
-  | { _tag: "IllegalTransition"; from: string; command: string }
-  | { _tag: "FlakyOrIncompleteVerification"; reason: string }
-  | { _tag: "MissingItem"; item: string }
+export const ItemEvent = Schema.Union([
+  Schema.TaggedStruct("BecameReady", {}),
+  Schema.TaggedStruct("Claimed", { worker: Schema.String }),
+  Schema.TaggedStruct("SubmittedForAudit", { auditor: Schema.String }),
+  Schema.TaggedStruct("AuditPassed", {
+    testsPassed: Schema.Number,
+    testsTotal: Schema.Number,
+    coverage: Schema.Number,
+    scalingFactor: Schema.Number,
+    deterministic: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("Sealed", { sealedAt: Schema.String, notes: Schema.String }),
+  Schema.TaggedStruct("Blocked", { reason: Schema.String }),
+])
+export type ItemEvent = Schema.Schema.Type<typeof ItemEvent>
 
-export type BecomeReady = { _tag: "BecomeReady"; item: string }
-export type Claim = { _tag: "Claim"; item: string; worker: string }
-export type SubmitForAudit = { _tag: "SubmitForAudit"; item: string; auditor: string }
-export type AuditPass = {
-  _tag: "AuditPass"
-  item: string
+export const Rejection = Schema.Union([
+  Schema.TaggedStruct("IllegalTransition", { from: Schema.String, command: Schema.String }),
+  Schema.TaggedStruct("FlakyOrIncompleteVerification", { reason: Schema.String }),
+  Schema.TaggedStruct("MissingItem", { item: Schema.String }),
+  Schema.TaggedStruct("InvariantViolated", { name: Schema.String, reason: Schema.String }),
+])
+export type Rejection = Schema.Schema.Type<typeof Rejection>
+
+export const BecomeReady = Schema.TaggedStruct("BecomeReady", { item: Schema.String })
+export const Claim = Schema.TaggedStruct("Claim", { item: Schema.String, worker: Schema.String })
+export const SubmitForAudit = Schema.TaggedStruct("SubmitForAudit", { item: Schema.String, auditor: Schema.String })
+export const AuditPass = Schema.TaggedStruct("AuditPass", {
+  item: Schema.String,
+  testsPassed: Schema.Number,
+  testsTotal: Schema.Number,
+  coverage: Schema.Number,
+  scalingFactor: Schema.Number,
+  deterministic: Schema.Boolean,
+})
+export const Seal = Schema.TaggedStruct("Seal", { item: Schema.String, notes: Schema.String })
+
+export const ItemCommand = Schema.Union([BecomeReady, Claim, SubmitForAudit, AuditPass, Seal])
+export type ItemCommand = Schema.Schema.Type<typeof ItemCommand>
+
+export const isPerfect = (v: {
   testsPassed: number
   testsTotal: number
   coverage: number
   scalingFactor: number
   deterministic: boolean
-}
-export type Seal = { _tag: "Seal"; item: string; notes: string }
+}) =>
+  v.testsPassed === v.testsTotal &&
+  v.testsTotal > 0 &&
+  v.coverage >= 95 &&
+  v.scalingFactor <= 9 &&
+  v.deterministic === true
 
-export type ItemCommand = BecomeReady | Claim | SubmitForAudit | AuditPass | Seal
-
-const isPerfectDeterministic = (v: { testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }) =>
-  v.testsPassed === v.testsTotal && v.testsTotal > 0 && v.coverage >= 95 && v.scalingFactor <= 9 && v.deterministic === true
-
-/**
- * decide: pure. Returns the single event this command may record, or a Rejection.
- * Planned → Done is unrepresentable. Flaky/incomplete Seal is unrepresentable.
- */
 export function decideItem(status: ItemStatus, cmd: ItemCommand): ItemEvent | Rejection {
   switch (cmd._tag) {
     case "BecomeReady":
@@ -73,7 +96,7 @@ export function decideItem(status: ItemStatus, cmd: ItemCommand): ItemEvent | Re
       if (status._tag !== "Verifying") {
         return { _tag: "IllegalTransition", from: status._tag, command: "AuditPass" }
       }
-      if (!isPerfectDeterministic(cmd)) {
+      if (!isPerfect(cmd)) {
         return {
           _tag: "FlakyOrIncompleteVerification",
           reason: `tests ${cmd.testsPassed}/${cmd.testsTotal}, coverage ${cmd.coverage}%, scaling ${cmd.scalingFactor}x, deterministic=${cmd.deterministic}`,
@@ -91,17 +114,13 @@ export function decideItem(status: ItemStatus, cmd: ItemCommand): ItemEvent | Re
       if (status._tag !== "Verified") {
         return { _tag: "IllegalTransition", from: status._tag, command: "Seal" }
       }
-      if (!isPerfectDeterministic(status)) {
-        return {
-          _tag: "FlakyOrIncompleteVerification",
-          reason: "Verified state does not meet deterministic perfect criteria",
-        }
+      if (!isPerfect(status)) {
+        return { _tag: "FlakyOrIncompleteVerification", reason: "Verified state is not perfect" }
       }
       return { _tag: "Sealed", sealedAt: new Date().toISOString(), notes: cmd.notes }
   }
 }
 
-/** evolve: total. Only applies already-decided events. Never decides. */
 export function evolveItem(status: ItemStatus, event: ItemEvent): ItemStatus {
   switch (event._tag) {
     case "BecameReady":

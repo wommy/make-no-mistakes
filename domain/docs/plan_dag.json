@@ -1,19 +1,36 @@
 {
   "version": 1,
-  "title": "Protocol where illegal jumps are impossible",
+  "title": "Effect-native protocol",
   "currentWave": "Merged",
+  "runtime": "effect@4 + bun",
   "rings": [
     {
       "id": "R0",
       "title": "Domain Kernel"
     },
     {
+      "id": "R1",
+      "title": "Views and Projections"
+    },
+    {
+      "id": "R2",
+      "title": "Machines"
+    },
+    {
       "id": "R3",
-      "title": "Command Protocol"
+      "title": "Protocol"
+    },
+    {
+      "id": "R4",
+      "title": "Modules"
     },
     {
       "id": "R5",
-      "title": "Self-hosting"
+      "title": "Self-host"
+    },
+    {
+      "id": "R6",
+      "title": "Saga"
     }
   ],
   "goals": [
@@ -21,12 +38,46 @@
       "id": "R0-01",
       "ring": "R0",
       "level": 0,
-      "title": "Core Schemas + protocol",
+      "title": "Protocol and schemas",
       "size": "S",
       "hard": false,
       "needs": [],
       "files": [
-        "src/domain.ts"
+        "src/Item.protocol.ts#aggregate"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R1-01",
+      "ring": "R1",
+      "level": 1,
+      "title": "Views fold events",
+      "size": "M",
+      "hard": false,
+      "needs": [
+        "R0-01"
+      ],
+      "files": [
+        "src/views/"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R2-01",
+      "ring": "R2",
+      "level": 1,
+      "title": "Shared legal edges",
+      "size": "M",
+      "hard": true,
+      "needs": [
+        "R0-01"
+      ],
+      "files": [
+        "src/machines/legal.ts"
       ],
       "status": {
         "tag": "Done"
@@ -36,14 +87,48 @@
       "id": "R3-01",
       "ring": "R3",
       "level": 1,
-      "title": "Typed commands (illegal jumps impossible)",
+      "title": "decide returns one event",
       "size": "L",
       "hard": true,
       "needs": [
         "R0-01"
       ],
       "files": [
-        "src/Item.protocol.ts"
+        "src/decide.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R1-02",
+      "ring": "R1",
+      "level": 2,
+      "title": "JSON projection",
+      "size": "M",
+      "hard": false,
+      "needs": [
+        "R1-01"
+      ],
+      "files": [
+        "src/projections/PlanJson.projection.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "id": "R4-01",
+      "ring": "R4",
+      "level": 2,
+      "title": "Module sub-DAGs",
+      "size": "L",
+      "hard": true,
+      "needs": [
+        "R3-01"
+      ],
+      "files": [
+        "src/domain.ts"
       ],
       "status": {
         "tag": "Done"
@@ -53,7 +138,7 @@
       "id": "R5-01",
       "ring": "R5",
       "level": 2,
-      "title": "Self-hosting driver",
+      "title": "Self-host loop",
       "size": "L",
       "hard": true,
       "needs": [
@@ -65,22 +150,111 @@
       "status": {
         "tag": "Done"
       }
+    },
+    {
+      "id": "R6-01",
+      "ring": "R6",
+      "level": 2,
+      "title": "Verification saga",
+      "size": "L",
+      "hard": true,
+      "needs": [
+        "R2-01"
+      ],
+      "files": [
+        "src/sagas/Verification.saga.ts"
+      ],
+      "status": {
+        "tag": "Done"
+      }
     }
   ],
-  "modules": [],
-  "ready": [],
+  "modules": [
+    {
+      "parent": "R0-01",
+      "id": "M-01",
+      "title": "decideItem",
+      "needs": [],
+      "files": [
+        "src/Item.protocol.ts#decide"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "parent": "R0-01",
+      "id": "M-02",
+      "title": "evolveItem",
+      "needs": [
+        "M-01"
+      ],
+      "files": [
+        "src/Item.protocol.ts#evolve"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    },
+    {
+      "parent": "R0-01",
+      "id": "M-03",
+      "title": "decideWithInvariants",
+      "needs": [
+        "M-01"
+      ],
+      "files": [
+        "src/decide.ts#wrap"
+      ],
+      "status": {
+        "tag": "Done"
+      }
+    }
+  ],
   "seals": [
     {
       "item": "R0-01",
-      "notes": "Invariants sealed"
+      "notes": "R0-01 sealed"
+    },
+    {
+      "item": "R0-01:M-01",
+      "notes": "R0-01:M-01 sealed"
+    },
+    {
+      "item": "R1-01",
+      "notes": "R1-01 sealed"
+    },
+    {
+      "item": "R2-01",
+      "notes": "R2-01 sealed"
     },
     {
       "item": "R3-01",
-      "notes": "R3-01 sealed by domain"
+      "notes": "R3-01 sealed"
+    },
+    {
+      "item": "R0-01:M-02",
+      "notes": "R0-01:M-02 sealed"
+    },
+    {
+      "item": "R0-01:M-03",
+      "notes": "R0-01:M-03 sealed"
+    },
+    {
+      "item": "R1-02",
+      "notes": "R1-02 sealed"
+    },
+    {
+      "item": "R4-01",
+      "notes": "R4-01 sealed"
     },
     {
       "item": "R5-01",
-      "notes": "R5-01 sealed by domain"
+      "notes": "R5-01 sealed"
+    },
+    {
+      "item": "R6-01",
+      "notes": "R6-01 sealed"
     }
   ],
   "rejected": [
@@ -90,7 +264,7 @@
     },
     {
       "cmd": "AuditPass",
-      "error": "FlakyOrIncompleteVerification:tests 17/18, coverage 94%, scaling 11x, deterministic=false"
+      "error": "IllegalTransition:Planned"
     }
   ],
   "invariants": [
@@ -111,28 +285,79 @@
     "_tag": "Merged",
     "items": [
       "R0-01",
+      "R1-01",
+      "R1-02",
+      "R2-01",
       "R3-01",
-      "R5-01"
+      "R4-01",
+      "R5-01",
+      "R6-01"
     ],
-    "sealedAt": "2026-12-04T18:37:05.102Z"
+    "sealedAt": "2026-12-07T04:59:44.188Z"
   },
   "sagaSteps": [
     {
-      "_tag": "Done"
+      "_tag": "PrepareWave"
+    },
+    {
+      "_tag": "MergeWave"
     }
   ],
   "applied": [
+    "BecomeReady:R0-01",
+    "BecomeReady:R0-01:M-01",
+    "Claim:R0-01",
+    "Claim:R0-01:M-01",
+    "SubmitForAudit:R0-01",
+    "SubmitForAudit:R0-01:M-01",
+    "AuditPass:R0-01",
+    "AuditPass:R0-01:M-01",
+    "Seal:R0-01",
+    "Seal:R0-01:M-01",
+    "BecomeReady:R1-01",
+    "BecomeReady:R2-01",
     "BecomeReady:R3-01",
+    "BecomeReady:R0-01:M-02",
+    "BecomeReady:R0-01:M-03",
+    "Claim:R1-01",
+    "Claim:R2-01",
     "Claim:R3-01",
+    "Claim:R0-01:M-02",
+    "Claim:R0-01:M-03",
+    "SubmitForAudit:R1-01",
+    "SubmitForAudit:R2-01",
     "SubmitForAudit:R3-01",
+    "SubmitForAudit:R0-01:M-02",
+    "SubmitForAudit:R0-01:M-03",
+    "AuditPass:R1-01",
+    "AuditPass:R2-01",
     "AuditPass:R3-01",
+    "AuditPass:R0-01:M-02",
+    "AuditPass:R0-01:M-03",
+    "Seal:R1-01",
+    "Seal:R2-01",
     "Seal:R3-01",
+    "Seal:R0-01:M-02",
+    "Seal:R0-01:M-03",
+    "BecomeReady:R1-02",
+    "BecomeReady:R4-01",
     "BecomeReady:R5-01",
+    "BecomeReady:R6-01",
+    "Claim:R1-02",
+    "Claim:R4-01",
     "Claim:R5-01",
+    "Claim:R6-01",
+    "SubmitForAudit:R1-02",
+    "SubmitForAudit:R4-01",
     "SubmitForAudit:R5-01",
+    "SubmitForAudit:R6-01",
+    "AuditPass:R1-02",
+    "AuditPass:R4-01",
     "AuditPass:R5-01",
-    "Seal:R5-01"
-  ],
-  "runtime": "bun",
-  "protocol": "commands declare their only event; decide returns event or Rejection; evolve only applies"
+    "AuditPass:R6-01",
+    "Seal:R1-02",
+    "Seal:R4-01",
+    "Seal:R5-01",
+    "Seal:R6-01"
+  ]
 }
