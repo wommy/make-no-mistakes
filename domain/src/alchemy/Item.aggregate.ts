@@ -25,12 +25,12 @@ const Verification = Schema.Struct({
 })
 
 const State = Schema.Union([
-  Schema.TaggedStruct("Planned", {}),
-  Schema.TaggedStruct("Ready", {}),
-  Schema.TaggedStruct("Active", { worker: Schema.String }),
-  Schema.TaggedStruct("Verifying", { auditor: Schema.String }),
-  Schema.TaggedStruct("Verified", Verification),
-  Schema.TaggedStruct("Done", { sealedAt: Schema.String, notes: Schema.String }),
+  Schema.TaggedStruct("Planned", { needs: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("Ready", { needs: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("Active", { needs: Schema.Array(Schema.String), worker: Schema.String }),
+  Schema.TaggedStruct("Verifying", { needs: Schema.Array(Schema.String), auditor: Schema.String }),
+  Schema.TaggedStruct("Verified", Schema.Struct({ needs: Schema.Array(Schema.String), ...Verification.fields })),
+  Schema.TaggedStruct("Done", { needs: Schema.Array(Schema.String), sealedAt: Schema.String, notes: Schema.String }),
 ])
 
 const isPerfect = (v: typeof Verification.Type) =>
@@ -43,7 +43,7 @@ const isPerfect = (v: typeof Verification.Type) =>
 export class Item extends Domain.Aggregate("Item", {
   id: ItemId,
   state: State,
-  initial: { _tag: "Planned" },
+  initial: { _tag: "Planned", needs: [] },
   commands: [BecomeReady, Claim, SubmitForAudit, AuditPass, Seal],
   events: [NeedDeclared],
   keyOf: (cmd) => cmd.itemId,
@@ -82,18 +82,19 @@ export class Item extends Domain.Aggregate("Item", {
     },
   },
   evolve: {
-    BecameReady: () => ({ _tag: "Ready" as const }),
-    Claimed: (_, e) => ({ _tag: "Active" as const, worker: e.worker }),
-    SubmittedForAudit: (_, e) => ({ _tag: "Verifying" as const, auditor: e.auditor }),
-    AuditPassed: (_, e) => ({
+    BecameReady: (s) => ({ _tag: "Ready" as const, needs: s.needs }),
+    Claimed: (s, e) => ({ _tag: "Active" as const, needs: s.needs, worker: e.worker }),
+    SubmittedForAudit: (s, e) => ({ _tag: "Verifying" as const, needs: s.needs, auditor: e.auditor }),
+    AuditPassed: (s, e) => ({
       _tag: "Verified" as const,
+      needs: s.needs,
       testsPassed: e.testsPassed,
       testsTotal: e.testsTotal,
       coverage: e.coverage,
       scalingFactor: e.scalingFactor,
       deterministic: e.deterministic,
     }),
-    Sealed: (_, e) => ({ _tag: "Done" as const, sealedAt: e.sealedAt, notes: e.notes }),
-    NeedDeclared: (s) => s,
+    Sealed: (s, e) => ({ _tag: "Done" as const, needs: s.needs, sealedAt: e.sealedAt, notes: e.notes }),
+    NeedDeclared: (s, e) => (s.needs.includes(e.to) ? s : { ...s, needs: [...s.needs, e.to] }),
   },
 }) {}

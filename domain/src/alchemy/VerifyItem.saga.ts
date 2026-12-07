@@ -1,14 +1,20 @@
 /**
  * VerifyItem.saga.ts
- * Long process: submit, wait for the benchmark, audit, seal.
- * A policy starts it and does not wait. Compensation records a failure fact.
+ * Activities: call the benchmark, then audit. A flaky result fails the step.
+ * The policy starts this and does not wait.
  */
 
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
+import { Activity } from "effect/workflow"
 import { ItemId } from "./Item.id.ts"
 import { Item } from "./Item.aggregate.ts"
+import { Benchmark } from "./Benchmark.external.ts"
+import { AuditPass } from "./AuditPass.command.ts"
 import { FlakyVerification } from "./FlakyVerification.rejection.ts"
+
+const isPerfect = (v: { testsPassed: number; testsTotal: number; coverage: number; scalingFactor: number; deterministic: boolean }) =>
+  v.testsPassed === v.testsTotal && v.testsTotal > 0 && v.coverage >= 95 && v.scalingFactor <= 9 && v.deterministic
 
 export class VerifyItem extends Domain.Saga("VerifyItem", {
   key: ItemId,
@@ -19,9 +25,17 @@ export class VerifyItem extends Domain.Saga("VerifyItem", {
 export const VerifyItemLive = VerifyItem.toLayer(
   Effect.gen(function* () {
     const items = yield* Item
+    const bench = yield* Benchmark
     return Effect.fn(function* ({ itemId }) {
-      yield* Effect.log(`verify ${itemId}`)
-      return items
+      const result = yield* Activity.make({
+        name: "benchmark",
+        execute: bench.run({ itemId }),
+      })
+      if (!isPerfect(result)) return yield* new FlakyVerification({ reason: "benchmark not perfect" })
+      yield* Activity.make({
+        name: "audit",
+        execute: items.send(new AuditPass({ itemId, ...result })).pipe(Effect.catchTag("IllegalTransition", () => Effect.void)),
+      })
     })
   }),
 )
