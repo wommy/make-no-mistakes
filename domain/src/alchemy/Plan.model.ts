@@ -4,6 +4,7 @@ import { PlanGraph } from "./PlanGraph.aggregate.ts"
 import { ItemStatus } from "./ItemStatus.view.ts"
 import { AdvanceItem } from "./AdvanceItem.policy.ts"
 import { PlanMarkdown } from "./PlanMarkdown.projection.ts"
+import { PlanTablesProjection } from "./PlanTables.projection.ts"
 import { Need } from "./Need.decision.ts"
 import { VerifyItem } from "./VerifyItem.saga.ts"
 import { PlanFeed } from "./PlanFeed.stream.ts"
@@ -14,7 +15,7 @@ export class Plan extends Domain.Model("Plan", {
   decisions: [Need],
   views: [ItemStatus],
   policies: [AdvanceItem],
-  projections: [PlanMarkdown],
+  projections: [PlanMarkdown, PlanTablesProjection],
   sagas: [VerifyItem],
   streams: [PlanFeed],
   queries: [PlanRows],

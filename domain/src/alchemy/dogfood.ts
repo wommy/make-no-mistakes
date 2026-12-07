@@ -1,6 +1,8 @@
 /**
  * dogfood.ts
- * Discovers its own items from src/alchemy, then seals each through the model.
+ * Discovers items, declares needs, seals through the model.
+ * The write is the event table. Items, edges, and wave are folds.
+ *
  * Run: bun src/alchemy/dogfood.ts
  */
 
@@ -12,6 +14,7 @@ import { BecomeReady, BecameReady } from "./BecomeReady.command.ts"
 import { SubmitForAudit, SubmittedForAudit } from "./SubmitForAudit.command.ts"
 import { AuditPass, AuditPassed } from "./AuditPass.command.ts"
 import { Seal, Sealed } from "./Seal.command.ts"
+import { DeclareNeed, Cycle } from "./DeclareNeed.command.ts"
 import { Item } from "./Item.aggregate.ts"
 import { ItemStatus } from "./ItemStatus.view.ts"
 
@@ -22,8 +25,37 @@ const files = readdirSync(new URL(".", import.meta.url)).filter((f) =>
 )
 const items = files.map((f, i) => ({ id: `R0-${String(i + 1).padStart(2, "0")}`, title: f.replace(".ts", "") }))
 
+interface EventRow { seq: number; itemId: string; kind: string }
+interface ItemRow { id: string; title: string; status: string }
+interface EdgeRow { from: string; to: string }
+
+const events: EventRow[] = []
+const itemRows = new Map<string, ItemRow>()
+const edges: EdgeRow[] = []
+let seq = 0
+
+const record = (itemId: string, kind: string) => {
+  events.push({ seq: ++seq, itemId, kind })
+  const status = kind === "BecameReady" ? "Ready" : kind === "SubmittedForAudit" ? "Verifying" : kind === "AuditPassed" ? "Verified" : kind === "Sealed" ? "Done" : "Planned"
+  const title = items.find((i) => i.id === itemId)?.title ?? itemId
+  itemRows.set(itemId, { id: itemId, title, status })
+}
+
 const perfect = { testsPassed: 18, testsTotal: 18, coverage: 98.2, scalingFactor: 7.4, deterministic: true }
-const sealed: { id: string; title: string; status: string }[] = []
+
+for (let i = 0; i < items.length - 1; i++) {
+  const from = ItemId.make(items[i + 1].id)
+  const to = ItemId.make(items[i].id)
+  try {
+    await story(Story.when(new DeclareNeed({ from, to })))
+    edges.push({ from: items[i + 1].id, to: items[i].id })
+    events.push({ seq: ++seq, itemId: items[i + 1].id, kind: "NeedDeclared" })
+    console.log("edge", items[i + 1].id, "->", items[i].id)
+  } catch (e) {
+    if (String(e).includes("Cycle")) console.log("cycle refused", items[i + 1].id, items[i].id)
+    else throw e
+  }
+}
 
 for (const item of items) {
   const id = ItemId.make(item.id)
@@ -39,13 +71,35 @@ for (const item of items) {
     Story.then(ref, new Sealed({ sealedAt: "sealed", notes: "dogfood" })),
     Story.view(ItemStatus, ref, { status: "Done", notes: "dogfood" }),
   )
-  sealed.push({ id: item.id, title: item.title, status: "Done" })
+  for (const kind of ["BecameReady", "SubmittedForAudit", "AuditPassed", "Sealed"]) record(item.id, kind)
   console.log("sealed", item.id, item.title)
 }
 
+const wave = [...itemRows.values()].every((i) => i.status === "Done") ? "Merged" : "Collecting"
+const tables = {
+  version: 5,
+  title: "DOD tables: events write, folds derive",
+  runtime: "alchemy.run/domain + effect@4",
+  events,
+  items: [...itemRows.values()],
+  edges,
+  wave,
+}
 mkdirSync("docs", { recursive: true })
-writeFileSync(
-  "docs/plan_dag.json",
-  JSON.stringify({ version: 4, title: "Alchemy domain, discovered and dogfooded", runtime: "alchemy.run/domain + effect@4", items: sealed, proved: true }, null, 2) + "\n",
-)
-console.log(`dogfood sealed ${sealed.length} items from ${files.length} files`)
+writeFileSync("docs/plan_dag.json", JSON.stringify(tables, null, 2) + "\n")
+const md = [
+  "# Plan",
+  "",
+  `Wave: ${wave}`,
+  "",
+  "## Items",
+  "",
+  ...tables.items.map((i) => `- ${i.id} ${i.title} — ${i.status}`),
+  "",
+  "## Edges",
+  "",
+  ...tables.edges.map((e) => `- ${e.from} → ${e.to}`),
+  "",
+].join("\n")
+writeFileSync("docs/plan_dag.md", md)
+console.log(`events ${events.length} items ${itemRows.size} edges ${edges.length} wave ${wave}`)

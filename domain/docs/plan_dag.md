@@ -1,19 +1,18 @@
-# Effect aggregate
+# Plan
 
-Current wave: Merged
+Wave: Merged
 
-## Items by level
+## Items
 
-| Level | Id | Title | Status | Needs |
-|-------|----|-------|--------|-------|
-| 0 | R0-01 | Protocol schemas | Done | none |
-| 1 | R7-01 | Actor per item | Done | R0-01 |
-| 2 | R8-01 | Graph.isAcyclic in decide | Done | R0-01, R7-01 |
-| 3 | R9-01 | Markdown for the viewer | Done | R8-01 |
+- R0-01 Item.aggregate — Done
+- R0-02 Need.decision — Done
+- R0-03 VerifyItem.saga — Done
+- R0-04 PlanGraph.aggregate — Done
+- R0-05 AdvanceItem.policy — Done
 
-## Modules
+## Edges
 
-- R0-01:M-01 (Done) needs none
-- R0-01:M-02 (Done) needs R0-01:M-01
-
-Actor path: ready -> active -> verifying -> verified -> done
+- R0-02 → R0-01
+- R0-03 → R0-02
+- R0-04 → R0-03
+- R0-05 → R0-04

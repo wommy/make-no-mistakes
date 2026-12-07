@@ -1,7 +1,129 @@
 {
-  "version": 4,
-  "title": "Alchemy domain, discovered and dogfooded",
+  "version": 5,
+  "title": "DOD tables: events write, folds derive",
   "runtime": "alchemy.run/domain + effect@4",
+  "events": [
+    {
+      "seq": 1,
+      "itemId": "R0-02",
+      "kind": "NeedDeclared"
+    },
+    {
+      "seq": 2,
+      "itemId": "R0-03",
+      "kind": "NeedDeclared"
+    },
+    {
+      "seq": 3,
+      "itemId": "R0-04",
+      "kind": "NeedDeclared"
+    },
+    {
+      "seq": 4,
+      "itemId": "R0-05",
+      "kind": "NeedDeclared"
+    },
+    {
+      "seq": 5,
+      "itemId": "R0-01",
+      "kind": "BecameReady"
+    },
+    {
+      "seq": 6,
+      "itemId": "R0-01",
+      "kind": "SubmittedForAudit"
+    },
+    {
+      "seq": 7,
+      "itemId": "R0-01",
+      "kind": "AuditPassed"
+    },
+    {
+      "seq": 8,
+      "itemId": "R0-01",
+      "kind": "Sealed"
+    },
+    {
+      "seq": 9,
+      "itemId": "R0-02",
+      "kind": "BecameReady"
+    },
+    {
+      "seq": 10,
+      "itemId": "R0-02",
+      "kind": "SubmittedForAudit"
+    },
+    {
+      "seq": 11,
+      "itemId": "R0-02",
+      "kind": "AuditPassed"
+    },
+    {
+      "seq": 12,
+      "itemId": "R0-02",
+      "kind": "Sealed"
+    },
+    {
+      "seq": 13,
+      "itemId": "R0-03",
+      "kind": "BecameReady"
+    },
+    {
+      "seq": 14,
+      "itemId": "R0-03",
+      "kind": "SubmittedForAudit"
+    },
+    {
+      "seq": 15,
+      "itemId": "R0-03",
+      "kind": "AuditPassed"
+    },
+    {
+      "seq": 16,
+      "itemId": "R0-03",
+      "kind": "Sealed"
+    },
+    {
+      "seq": 17,
+      "itemId": "R0-04",
+      "kind": "BecameReady"
+    },
+    {
+      "seq": 18,
+      "itemId": "R0-04",
+      "kind": "SubmittedForAudit"
+    },
+    {
+      "seq": 19,
+      "itemId": "R0-04",
+      "kind": "AuditPassed"
+    },
+    {
+      "seq": 20,
+      "itemId": "R0-04",
+      "kind": "Sealed"
+    },
+    {
+      "seq": 21,
+      "itemId": "R0-05",
+      "kind": "BecameReady"
+    },
+    {
+      "seq": 22,
+      "itemId": "R0-05",
+      "kind": "SubmittedForAudit"
+    },
+    {
+      "seq": 23,
+      "itemId": "R0-05",
+      "kind": "AuditPassed"
+    },
+    {
+      "seq": 24,
+      "itemId": "R0-05",
+      "kind": "Sealed"
+    }
+  ],
   "items": [
     {
       "id": "R0-01",
@@ -29,5 +151,23 @@
       "status": "Done"
     }
   ],
-  "proved": true
+  "edges": [
+    {
+      "from": "R0-02",
+      "to": "R0-01"
+    },
+    {
+      "from": "R0-03",
+      "to": "R0-02"
+    },
+    {
+      "from": "R0-04",
+      "to": "R0-03"
+    },
+    {
+      "from": "R0-05",
+      "to": "R0-04"
+    }
+  ],
+  "wave": "Merged"
 }
