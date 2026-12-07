@@ -7,10 +7,12 @@
   "scripts": {
     "self-host": "bun src/self-host.ts",
     "commands": "bun src/commands.ts",
-    "project": "bun src/self-host.ts"
+    "project": "bun src/self-host.ts",
+    "stories": "bun src/alchemy/Item.story.ts"
   },
   "dependencies": {
-    "effect": "4.2.1",
-    "@xstate/effect": "1.0.0-alpha.12"
+    "@alchemy.run/domain": "2.0.0-beta.88",
+    "@xstate/effect": "1.0.0-alpha.12",
+    "effect": "4.2.1"
   }
 }
