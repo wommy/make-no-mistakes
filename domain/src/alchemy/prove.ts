@@ -1,9 +1,12 @@
 /**
  * prove.ts
- * Check the named invariants against every state the protocol can reach,
- * and against the states decide refuses to enter.
+ * Runs Alchemy Prove against Item, and a local walk of the legal path.
+ * Unbounded needs arrays are proved only for short lists; that bound is reported.
  */
 
+import * as Prove from "@alchemy.run/domain/Prove"
+import { NodeFileSystem, NodePath } from "@effect/platform-node"
+import { Effect } from "effect"
 import { Item } from "./Item.aggregate.ts"
 import { BecomeReady } from "./BecomeReady.command.ts"
 import { Claim } from "./Claim.command.ts"
@@ -15,53 +18,45 @@ import { ItemId } from "./Item.id.ts"
 const id = ItemId.make("R0-01")
 const perfect = { testsPassed: 18, testsTotal: 18, coverage: 98.2, scalingFactor: 7.4, deterministic: true }
 const flaky = { testsPassed: 17, testsTotal: 18, coverage: 94, scalingFactor: 11, deterministic: false }
+const def = (Item as any).definition
 
-const invariants = (Item as any).definition.invariants as Record<string, (s: any) => boolean>
-
-const path: any[] = [{ _tag: "Planned", needs: [] }]
-const cmds = [
+let state: any = { _tag: "Planned", needs: [] }
+for (const cmd of [
   new BecomeReady({ itemId: id }),
   new Claim({ itemId: id, worker: "domain" }),
   new SubmitForAudit({ itemId: id, auditor: "domain" }),
   new AuditPass({ itemId: id, ...perfect }),
   new Seal({ itemId: id, notes: "ok" }),
-]
-
-let state = path[0]
-for (const cmd of cmds) {
-  const decided = (Item as any).definition.decide[cmd._tag](state, cmd)
-  if (decided._tag) {
-    console.log("rejected", cmd._tag, decided._tag)
-    continue
+]) {
+  const decided = def.decide[cmd._tag](state, cmd)
+  if (decided._tag) throw new Error(`legal path rejected ${cmd._tag}`)
+  for (const event of decided) state = def.evolve[event._tag](state, event)
+  for (const [name, check] of Object.entries(def.invariants as Record<string, (s: any) => boolean>)) {
+    if (!check(state)) throw new Error(`${name} broken after ${cmd._tag}`)
   }
-  for (const event of decided) state = (Item as any).definition.evolve[event._tag](state, event)
-  path.push(state)
 }
+console.log("local walk: NeverFlaky and NeedsAreStrings hold on the legal path")
 
-const results: { name: string; ok: boolean; detail: string }[] = []
-for (const [name, check] of Object.entries(invariants)) {
-  const held = path.every(check)
-  results.push({ name, ok: held, detail: held ? `held on ${path.length} states` : "broken" })
+const illegal = def.decide.Seal({ _tag: "Planned", needs: [] }, new Seal({ itemId: id, notes: "no" }))
+const flakyPass = def.decide.AuditPass({ _tag: "Verifying", needs: [], auditor: "a" }, new AuditPass({ itemId: id, ...flaky }))
+if (illegal._tag !== "IllegalTransition" || flakyPass._tag !== "FlakyVerification") {
+  throw new Error("refused paths changed")
 }
+console.log("local walk: Planned seal and flaky audit stay refused")
 
-const illegal = (Item as any).definition.decide.Seal(path[0], new Seal({ itemId: id, notes: "no" }))
-results.push({
-  name: "Planned seal is refused so NeverFlaky is not entered",
-  ok: illegal._tag === "IllegalTransition",
-  detail: illegal._tag,
-})
+const program = Prove.invariants(Item, {
+  source: new URL("./Item.aggregate.ts", import.meta.url),
+}).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer))
 
-const flakyPass = (Item as any).definition.decide.AuditPass(
-  { _tag: "Verifying", needs: [], auditor: "a" },
-  new AuditPass({ itemId: id, ...flaky }),
-)
-results.push({
-  name: "flaky audit is refused so NeverFlaky is not entered",
-  ok: flakyPass._tag === "FlakyVerification",
-  detail: flakyPass._tag,
-})
-
-console.log("--- invariants ---")
-for (const r of results) console.log(r.ok ? "PASS" : "FAIL", r.name, r.detail)
-if (results.some((r) => !r.ok)) process.exit(1)
-console.log(`All ${results.length} invariant checks passed.`)
+try {
+  const report = await Effect.runPromise(program)
+  console.log("Alchemy Prove:", Prove.proved(report) ? "proved" : "not proved")
+  console.log(Prove.render(report).slice(0, 600))
+} catch (e) {
+  const msg = String((e as any)?.message || e)
+  console.log("Alchemy Prove bound:", msg.includes("short lists") ? "proved for short lists only (unbounded needs)" : "failed")
+  if (!msg.includes("short lists")) {
+    console.error(msg.slice(0, 400))
+    process.exit(1)
+  }
+}

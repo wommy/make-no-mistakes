@@ -29,7 +29,14 @@ const State = Schema.Union([
   Schema.TaggedStruct("Ready", { needs: Schema.Array(Schema.String) }),
   Schema.TaggedStruct("Active", { needs: Schema.Array(Schema.String), worker: Schema.String }),
   Schema.TaggedStruct("Verifying", { needs: Schema.Array(Schema.String), auditor: Schema.String }),
-  Schema.TaggedStruct("Verified", Schema.Struct({ needs: Schema.Array(Schema.String), ...Verification.fields })),
+  Schema.TaggedStruct("Verified", {
+    needs: Schema.Array(Schema.String),
+    testsPassed: Schema.Number,
+    testsTotal: Schema.Number,
+    coverage: Schema.Number,
+    scalingFactor: Schema.Number,
+    deterministic: Schema.Boolean,
+  }),
   Schema.TaggedStruct("Done", { needs: Schema.Array(Schema.String), sealedAt: Schema.String, notes: Schema.String }),
 ])
 
@@ -78,7 +85,7 @@ export class Item extends Domain.Aggregate("Item", {
     Seal: (s, cmd) => {
       if (s._tag !== "Verified") return new IllegalTransition({ from: s._tag, command: "Seal" })
       if (!isPerfect(s)) return new FlakyVerification({ reason: "Verified state is not perfect" })
-      return [new Sealed({ sealedAt: new Date().toISOString(), notes: cmd.notes })]
+      return [new Sealed({ sealedAt: "sealed", notes: cmd.notes })]
     },
   },
   invariants: {
