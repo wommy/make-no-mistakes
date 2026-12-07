@@ -21,6 +21,7 @@ import { PlanHttp } from "./publish.ts"
 import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
 import { VerifyItemLive } from "./VerifyItem.saga.ts"
 import { PlanMarkdownLive, MemoryPlanStore, PlanStore } from "./PlanMarkdown.projection.ts"
+import { PlanTablesLive, MemoryPlanTables, PlanTablesStore } from "./PlanTables.projection.ts"
 import { BenchmarkLive } from "./Benchmark.external.ts"
 import { PlanRowsLive } from "./PlanRows.query.ts"
 
@@ -28,9 +29,13 @@ const handlers = Layer.mergeAll(
   AdvanceItemLive,
   VerifyItemLive,
   PlanMarkdownLive,
+  PlanTablesLive,
   PlanRowsLive,
   BenchmarkLive,
-).pipe(Layer.provide(Layer.succeed(PlanStore, MemoryPlanStore)))
+).pipe(
+  Layer.provide(Layer.succeed(PlanStore, MemoryPlanStore)),
+  Layer.provide(Layer.succeed(PlanTablesStore, MemoryPlanTables)),
+)
 
 const model = Layer.provide((Plan as any).layer(handlers), Domain.InMemory as any)
 
@@ -48,10 +53,15 @@ const handler = await Effect.runPromise(
   ),
 )
 
-const port = Number(process.env.PORT ?? 3456)
+const port = Number(process.env.PORT ?? 3457)
 Bun.serve({
   port,
   fetch: async (request) => {
+    const url = new URL(request.url)
+    if (url.pathname === "/tables") {
+      const snap = await Effect.runPromise(MemoryPlanTables.snapshot())
+      return Response.json(snap)
+    }
     const effectRequest = HttpServerRequest.fromWeb(request)
     const response = await Effect.runPromise(
       handler.pipe(
@@ -60,7 +70,20 @@ Bun.serve({
         Effect.provide(NodePath.layer),
       ),
     )
-    return HttpServerResponse.toWeb(response)
+    const web = HttpServerResponse.toWeb(response)
+    if (request.method === "POST" && web.ok) {
+      const body = await web.clone().json().catch(() => null) as { commits?: { stream: string; version: number }[] } | null
+      const itemId = url.pathname.replace("/", "")
+      for (const c of body?.commits ?? []) {
+        await Effect.runPromise(MemoryPlanTables.apply([{
+          id: `${c.stream}:${c.version}`,
+          itemId: c.stream.split("/")[1] ?? itemId,
+          kind: url.pathname.slice(1),
+          at: String(c.version),
+        }]))
+      }
+    }
+    return web
   },
 })
 console.log(`PlanHttp listening on ${port}`)
