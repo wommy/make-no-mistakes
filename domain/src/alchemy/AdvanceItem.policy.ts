@@ -28,7 +28,7 @@ export const AdvanceItemLive = AdvanceItem.toLayer(
     return Effect.fn(function* ({ source, event }) {
       if (event._tag === "BecameReady") {
         yield* items
-          .send(new Claim({ itemId: ItemId.make(source.id) })).pipe(Effect.provideService(CurrentActor, { id: "domain", role: "system" as const }))
+          .send(new Claim({ itemId: ItemId.make(source.id), worker: "domain" })).pipe(Effect.provideService(CurrentActor, { id: "domain", role: "system" as const }))
           .pipe(Effect.catchTag("IllegalTransition", () => Effect.void))
       }
       if (event._tag === "SubmittedForAudit") {

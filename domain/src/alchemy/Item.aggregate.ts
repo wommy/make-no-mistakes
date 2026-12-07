@@ -52,8 +52,8 @@ export class Item extends Domain.Aggregate("Item", {
   id: ItemId,
   state: State,
   initial: { _tag: "Planned" },
-  commands: [Claim, SubmitForAudit, AuditPass, Seal, FailVerification],
-  events: [BecameReady],
+  commands: [SubmitForAudit, AuditPass, Seal, FailVerification],
+  events: [BecameReady, Claimed],
   keyOf: (cmd) => cmd.itemId,
   decide: {
 Claim: Effect.fn(function* (s) {
