@@ -20,8 +20,8 @@ export class MergeWhenAllDone extends Domain.Decision(MergeWave, {
     if (wave.state._tag !== "Verifying") {
       return new IllegalTransition({ from: wave.state._tag, command: "MergeWave" })
     }
-    const open = Object.entries(frontier.state.status).filter(([, s]) => s !== "Done").map(([id]) => id)
-    if (open.length > 0 || Object.keys(frontier.state.status).length === 0) {
+    const open = frontier.state.rows.filter((r) => r.status !== "Done").map((r) => r.itemId)
+    if (open.length > 0 || frontier.state.rows.length === 0) {
       return new ItemsNotDone({ open })
     }
     return [wave.record(new WaveMerged())]

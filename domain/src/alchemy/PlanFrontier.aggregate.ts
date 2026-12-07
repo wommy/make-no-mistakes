@@ -12,18 +12,18 @@ export const PlanFrontierId = Schema.String.pipe(Schema.brand("PlanFrontierId"))
 export type PlanFrontierId = typeof PlanFrontierId.Type
 
 const State = Schema.TaggedStruct("Frontier", {
-  status: Schema.Record(Schema.String, Schema.String),
+  rows: Schema.Array(Schema.Struct({ itemId: Schema.String, status: Schema.String })),
 })
 
 export class PlanFrontier extends Domain.Aggregate("PlanFrontier", {
   id: PlanFrontierId,
   state: State,
-  initial: { _tag: "Frontier", status: {} },
+  initial: { _tag: "Frontier", rows: [] },
   events: [StatusFolded],
   evolve: {
     StatusFolded: (s, e) => ({
       _tag: "Frontier" as const,
-      status: { ...s.status, [e.itemId]: e.status },
+      rows: [...s.rows.filter((r) => r.itemId !== e.itemId), { itemId: e.itemId, status: e.status }],
     }),
   },
 }) {}

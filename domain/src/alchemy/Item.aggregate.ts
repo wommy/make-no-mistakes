@@ -107,6 +107,6 @@ Claim: Effect.fn(function* (s) {
       deterministic: e.deterministic,
     }),
     Sealed: (_, e) => ({ _tag: "Done" as const, sealedAt: e.sealedAt, notes: e.notes }),
-    VerificationFailed: (s) => s,
+    VerificationFailed: (s) => (s._tag === "Verifying" ? { _tag: "Active" as const, worker: s.auditor } : s),
   },
 }) {}

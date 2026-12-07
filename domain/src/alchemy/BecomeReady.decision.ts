@@ -25,7 +25,7 @@ export class ReadyWhenNeedsDone extends Domain.Decision(BecomeReady, {
     const waiting = graph.state.edges
       .filter((e) => e.to === item.id)
       .map((e) => e.from)
-      .filter((from) => frontier.state.status[from] !== "Done")
+      .filter((from) => !frontier.state.rows.some((r) => r.itemId === from && r.status === "Done"))
     if (waiting.length > 0) return new NeedsNotDone({ itemId: cmd.itemId, waiting })
     return [item.record(new BecameReady())]
   },
