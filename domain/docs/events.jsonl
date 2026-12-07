@@ -7,3 +7,6 @@
 {"id":"Item/story-1:1","itemId":"story-1","kind":"BecameReady","at":"1"}
 {"id":"Item/story-1:2","itemId":"story-1","kind":"Sealed","at":"2"}
 {"id":"PlanGraph/plan:story","itemId":"plan","kind":"NeedDeclared","at":"3","from":"story-2","to":"story-1"}
+{"id":"Item/H0-01:0","itemId":"H0-01","kind":"DeclareNeed","at":"0"}
+{"id":"Item/H0-02:0","itemId":"H0-02","kind":"DeclareNeed","at":"0"}
+{"id":"PlanGraph/plan:1","itemId":"plan","kind":"DeclareNeed","at":"1"}

@@ -19,6 +19,9 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { Plan } from "./Plan.model.ts"
 import { PlanHttp } from "./publish.ts"
 import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
+import { AdvanceWaveLive } from "./AdvanceWave.policy.ts"
+import { FoldStatusLive } from "./FoldStatus.policy.ts"
+import { ExpireClaimLive } from "./ExpireClaim.policy.ts"
 import { VerifyItemLive } from "./VerifyItem.saga.ts"
 import { PlanMarkdownLive, MemoryPlanStore, PlanStore } from "./PlanMarkdown.projection.ts"
 import { PlanTablesLive, MemoryPlanTables, PlanTablesStore, renderPlan } from "./PlanTables.projection.ts"
@@ -27,6 +30,9 @@ import { PlanRowsLive } from "./PlanRows.query.ts"
 
 const handlers = Layer.mergeAll(
   AdvanceItemLive,
+  AdvanceWaveLive,
+  FoldStatusLive,
+  ExpireClaimLive,
   VerifyItemLive,
   PlanMarkdownLive,
   PlanTablesLive,
@@ -75,6 +81,10 @@ Bun.serve({
       ),
     )
     const web = HttpServerResponse.toWeb(response)
+    if (request.method === "POST" && !web.ok) {
+      const fail = await web.clone().json().catch(() => null) as { _tag?: string; message?: string } | null
+      return Response.json({ rejected: fail?._tag ?? "Unknown", detail: fail }, { status: web.status })
+    }
     if (request.method === "POST" && web.ok) {
       const body = await web.clone().json().catch(() => null) as { commits?: { stream: string; version: number }[] } | null
       const itemId = url.pathname.replace("/", "")

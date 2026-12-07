@@ -28,7 +28,7 @@ try {
 
 try {
   const model = await Effect.runPromise(
-    Verify.model(Plan, { depth: 3, apis: [PlanApi] }).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)),
+    Verify.model(Plan, { depth: 3, apis: [PlanApi], source: new URL("./Plan.model.ts", import.meta.url) }).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(NodePath.layer)),
   )
   console.log("Plan Verify: verified")
   const transitions = model.rules.filter((r) => r.kind === "transition")

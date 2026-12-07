@@ -27,8 +27,8 @@
     {
       "seq": "PlanGraph/plan:1",
       "itemId": "plan",
-      "kind": "NeedDeclared",
-      "at": "3"
+      "kind": "DeclareNeed",
+      "at": "1"
     },
     {
       "seq": "Item/story-1:1",
@@ -47,6 +47,18 @@
       "itemId": "plan",
       "kind": "NeedDeclared",
       "at": "3"
+    },
+    {
+      "seq": "Item/H0-01:0",
+      "itemId": "H0-01",
+      "kind": "DeclareNeed",
+      "at": "0"
+    },
+    {
+      "seq": "Item/H0-02:0",
+      "itemId": "H0-02",
+      "kind": "DeclareNeed",
+      "at": "0"
     }
   ],
   "items": [
@@ -61,6 +73,18 @@
     {
       "id": "story-1",
       "status": "Done"
+    },
+    {
+      "id": "H0-01",
+      "status": "Planned"
+    },
+    {
+      "id": "H0-02",
+      "status": "Planned"
+    },
+    {
+      "id": "plan",
+      "status": "Planned"
     }
   ],
   "edges": [

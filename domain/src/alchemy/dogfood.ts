@@ -18,8 +18,11 @@ import { Seal, Sealed } from "./Seal.command.ts"
 import { DeclareNeed, Cycle } from "./DeclareNeed.command.ts"
 import { Item } from "./Item.aggregate.ts"
 import { ItemStatus } from "./ItemStatus.view.ts"
+import { Layer } from "effect"
+import { FoldStatusLive } from "./FoldStatus.policy.ts"
+import { AdvanceItemLive } from "./AdvanceItem.policy.ts"
 
-const story = Story.make(Plan)
+const story = Story.make(Plan, { layer: Layer.mergeAll(FoldStatusLive, AdvanceItemLive) })
 
 const files = readdirSync(new URL(".", import.meta.url)).filter((f) =>
   f.endsWith(".aggregate.ts") || f.endsWith(".decision.ts") || f.endsWith(".policy.ts") || f.endsWith(".saga.ts"),
@@ -45,37 +48,49 @@ const record = (itemId: string, kind: string) => {
 const perfect = { testsPassed: 18, testsTotal: 18, coverage: 98.2, scalingFactor: 7.4, deterministic: true }
 
 for (let i = 0; i < items.length - 1; i++) {
-  const from = ItemId.make(items[i + 1].id)
-  const to = ItemId.make(items[i].id)
+  const from = ItemId.make(items[i].id)
+  const to = ItemId.make(items[i + 1].id)
   try {
     await story(Story.when(new DeclareNeed({ from, to })))
-    edges.push({ from: items[i + 1].id, to: items[i].id })
+    edges.push({ from: items[i].id, to: items[i + 1].id })
     events.push({ seq: ++seq, itemId: items[i + 1].id, kind: "NeedDeclared" })
-    console.log("edge", items[i + 1].id, "->", items[i].id)
+    console.log("edge", items[i].id, "->", items[i + 1].id)
   } catch (e) {
     if (String(e).includes("Cycle")) console.log("cycle refused", items[i + 1].id, items[i].id)
     else throw e
   }
 }
 
-for (const item of items) {
+const done = new Set<string>()
+const pending = [...items]
+let guard = 0
+while (pending.length && guard++ < items.length * 2) {
+  const item = pending.shift()!
+  const needs = edges.filter((e) => e.to === item.id).map((e) => e.from)
+  if (needs.some((n) => !done.has(n))) { pending.push(item); continue }
   const id = ItemId.make(item.id)
   const ref = Item.ref(id)
-  await story(
-    Story.when(new BecomeReady({ itemId: id })),
-    Story.then(ref, new BecameReady()),
-    Story.provide(CurrentActor, { id: "domain", role: "system" }),
-  Story.when(new SubmitForAudit({ itemId: id })),
-    Story.then(ref, new SubmittedForAudit({ auditor: "dogfood" })),
-    Story.when(new AuditPass({ itemId: id, ...perfect })),
-    Story.then(ref, new AuditPassed(perfect)),
-    Story.when(new Seal({ itemId: id, notes: "dogfood" })),
-    Story.then(ref, new Sealed({ sealedAt: "sealed", notes: "dogfood" })),
-    Story.view(ItemStatus, ref, { status: "Done", notes: "dogfood" }),
-  )
-  for (const kind of ["BecameReady", "SubmittedForAudit", "AuditPassed", "Sealed"]) record(item.id, kind)
-  console.log("sealed", item.id, item.title)
+  try {
+    await story(
+      Story.when(new BecomeReady({ itemId: id })),
+      Story.then(ref, new BecameReady()),
+      Story.provide(CurrentActor, { id: "dogfood", role: "system" }),
+      Story.when(new SubmitForAudit({ itemId: id })),
+      Story.then(ref, new SubmittedForAudit({ auditor: "dogfood" })),
+      Story.when(new AuditPass({ itemId: id, ...perfect })),
+      Story.then(ref, new AuditPassed(perfect)),
+      Story.when(new Seal({ itemId: id, notes: "dogfood" })),
+      Story.then(ref, new Sealed({ sealedAt: "sealed", notes: "dogfood" })),
+    )
+    done.add(item.id)
+    for (const kind of ["BecameReady", "SubmittedForAudit", "AuditPassed", "Sealed"]) record(item.id, kind)
+    console.log("sealed", item.id, item.title)
+  } catch (e) {
+    if (String(e).includes("NeedsNotDone")) { pending.push(item); console.log("waiting", item.id) }
+    else throw e
+  }
 }
+if (pending.length) { console.log("FAIL frontier left", pending.map((i) => i.id)); process.exit(1) }
 
 const wave = [...itemRows.values()].every((i) => i.status === "Done") ? "Merged" : "Collecting"
 const tables = {
